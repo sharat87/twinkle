@@ -11,7 +11,7 @@ My minimal web browser for macOS, built on the system's WebKit. Vibed just for m
 - Address bar in monospace font, so look-alike letters are easy to tell apart.
 - Settings and bookmarks are JSON files, no extra UI. Auto-reload on focusing Twinkle.
 - Window title has the URL host like `Title (host)` so KeepassXC's auto-type can work well.
-- Everything is under the menubar. No command palette & toolbar icon buttons. Use a fuzzy searcher for menubar via Alfred or Raycast.
+- Everything is under the menubar. No command palette & toolbar icon buttons. Use a fuzzy searcher for menubar via Alfred or Raycast, or ⌘? to search the menus and see their shortcuts.
 - Shortcuts configurable in macOS settings.
 - Permissions always denied. Camera, mic, screen capture etc. This may change later, but not present today.
 - Tabs on the right side.

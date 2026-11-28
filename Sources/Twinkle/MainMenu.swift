@@ -134,6 +134,12 @@ enum MainMenu {
         main.addItem(window)
         NSApp.windowsMenu = window.submenu
 
+        // Empty, for macOS's own search (⌘?): type part of a command's name
+        // and it points at the item in its menu, shortcut and all.
+        let help = submenu("Help", [])
+        main.addItem(help)
+        NSApp.helpMenu = help.submenu
+
         rebuildContainerMenus()
         return main
     }
