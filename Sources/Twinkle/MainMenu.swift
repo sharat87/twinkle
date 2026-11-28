@@ -87,6 +87,7 @@ enum MainMenu {
             item("Forward", #selector(BrowserWindowController.goForward(_:)), "]"),
             item("Show Tab History", #selector(BrowserWindowController.showTabHistory(_:)), "e"),
             item("Follow Link…", #selector(BrowserWindowController.followLink(_:)), "i"),
+            item("Focus First Field", #selector(BrowserWindowController.focusFirstField(_:)), "i", [.command, .shift]),
             .separator(),
             recentlyClosedItem(),
             .separator(),

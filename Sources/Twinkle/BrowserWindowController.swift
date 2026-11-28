@@ -1366,6 +1366,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         current?.showHints()
     }
 
+    @objc func focusFirstField(_ sender: Any?) {
+        current?.focusFirstField()
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let webView = current?.webView
         switch item.action {
@@ -1375,7 +1379,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         case #selector(stopLoading(_:)): return webView?.isLoading ?? false
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(actualSize(_:)),
              #selector(reloadFromOrigin(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(showFind(_:)),
-             #selector(followLink(_:)):
+             #selector(followLink(_:)), #selector(focusFirstField(_:)):
             return webView != nil
         case #selector(copyAddress(_:)), #selector(copyMarkdownLink(_:)): return current?.url != nil
         case #selector(printPage(_:)): return webView != nil

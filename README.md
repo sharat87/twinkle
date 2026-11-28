@@ -7,7 +7,7 @@ My minimal web browser for macOS, built on the system's WebKit. Vibed just for m
 - HTTPS first. If that fails, only then HTTP.
 - Containers with distinct cookiejars, like Firefox.
 - MRU tab switching like Firefox, SublimeText, iTerm2 etc.
-- Hints mode, like Pentadactyl or Vimium, with Cmd-I.
+- Hints mode, like Pentadactyl or Vimium, with Cmd-I. Cmd-Shift-I focuses the text field you last typed in, or the first one.
 - Address bar in monospace font, so look-alike letters are easy to tell apart.
 - Settings and bookmarks are JSON files, no extra UI. Auto-reload on focusing Twinkle.
 - Window title has the URL host like `Title (host)` so KeepassXC's auto-type can work well.
@@ -173,7 +173,7 @@ The workflow lives in `alfred/`; run that again after changing it, and Alfred of
 | | |
 |---|---|
 | `⌘T` new tab (same container) · `⌃⌘0` new tab, no container · `⌃⌘1`–`9` new tab in container · `⌥⌘T` new temporary container | `⌘W` close · `⇧⌘T` reopen closed tab · `⌘P` print (or Save as PDF, from the print panel) |
-| `⌘L` address · `⌘F` find · `⌘G` / `⇧⌘G` next / previous | `⌘[` / `⌘]` back / forward · `⌘E` the tab's back/forward list (↑/↓ and Return, or click) · `⌘R` reload · `⌥⌘R` reload from origin |
+| `⌘L` address · `⌘I` follow link · `⇧⌘I` focus first field (or the last one typed in) · `⌘F` find · `⌘G` / `⇧⌘G` next / previous | `⌘[` / `⌘]` back / forward · `⌘E` the tab's back/forward list (↑/↓ and Return, or click) · `⌘R` reload · `⌥⌘R` reload from origin |
 | `⌃Tab` recently used tabs (hold `⌃`, tap Tab to go further back, `⇧` reverses, Escape cancels) · `⇧⌘]` / `⇧⌘[` next / previous tab · `⌘1`–`⌘9` jump · `⇧⌘↑` / `⇧⌘↓` move tab up / down | `⌘+` (or `⌘=`) / `⌘-` / `⌘0` zoom, remembered per site · `⌃⌘S` tab list · `⇧⌘N` new container |
 | `⌥⇧⌘⌫` clear cookies and data for this site (Tools menu): everything the tab's container holds for the site, then a reload. For sign-ins that get stuck, like AWS. | `⇧⌘C` copy the page's address · `⌥⇧⌘C` copy it as a Markdown link, `[title](address)` |
 

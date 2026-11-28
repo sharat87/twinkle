@@ -358,6 +358,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         Blocker.shared.register(config.userContentController)
         JSONViewer.install(config.userContentController)
         PageStyle.install(config.userContentController)
+        FocusField.install(config.userContentController)
 
         let webView = TwinkleWebView(frame: .zero, configuration: config)
         let handlerName = "twinkleFrameContextMenu_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
@@ -798,6 +799,13 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
         show(Dialogs.prompt(prompt, defaultText: defaultText, from: frame.securityOrigin.host, done: completionHandler))
+    }
+
+    /// Focus First Field: the one last typed in, else the first.
+    func focusFirstField() {
+        guard let webView, dialogs.isEmpty, !webView.subviews.contains(where: { $0 is HintsOverlay }) else { return }
+        webView.window?.makeFirstResponder(webView)
+        FocusField.focus(in: webView)
     }
 
     /// Follow Link: type a link's or field's text to click or focus it.
