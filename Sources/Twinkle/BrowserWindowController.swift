@@ -1381,7 +1381,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
              #selector(reloadFromOrigin(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(showFind(_:)),
              #selector(followLink(_:)), #selector(focusFirstField(_:)):
             return webView != nil
-        case #selector(copyAddress(_:)), #selector(copyMarkdownLink(_:)): return current?.url != nil
+        case #selector(copyAddress(_:)), #selector(copyMarkdownLink(_:)), #selector(sharePage(_:)), #selector(showQRCode(_:)):
+            return current?.url != nil
         case #selector(printPage(_:)): return webView != nil
         case #selector(clearSiteData(_:)):
             let host = current?.url?.host().map(Hosts.siteKey)

@@ -47,6 +47,8 @@ enum MainMenu {
             .separator(),
             item("Import from Safari…", #selector(AppDelegate.importFromSafari(_:)), "", target: app),
             .separator(),
+            item("Share…", #selector(BrowserWindowController.sharePage(_:))),
+            item("Show QR Code", #selector(BrowserWindowController.showQRCode(_:))),
             item("Print…", #selector(BrowserWindowController.printPage(_:)), "p"),
         ]))
 
