@@ -2,7 +2,7 @@ import AppKit
 import TwinkleCore
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var controllers: [BrowserWindowController] = []
     /// Links opened from other apps before the window exists.
     private var pendingURLs: [URL] = []
@@ -94,6 +94,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         position(controller, after: controllers.dropLast().last)
         NSApp.activate()
         saveSessions()
+    }
+
+    @objc func moveTabToNewWindow(_ sender: Any?) {
+        guard let source = activeController, let tab = source.takeCurrentTab() else { return }
+        let destination = makeWindow(session: Session(tabs: [], selected: 0), restoreFrame: false)
+        destination.adopt(tab)
+        destination.showWindow(nil)
+        position(destination, after: controllers.dropLast().last ?? source)
+        NSApp.activate()
+        saveSessions()
+    }
+
+    @objc func moveTabToWindow(_ sender: NSMenuItem) {
+        guard let destination = sender.representedObject as? BrowserWindowController,
+              let source = activeController, let tab = source.takeCurrentTab() else { return }
+        destination.adopt(tab)
+        destination.showWindow(nil)
+        NSApp.activate()
+        saveSessions()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === MainMenu.moveTabToWindow else { return }
+        menu.removeAllItems()
+        let source = activeController
+        let destinations = controllers.filter { $0 !== source }
+        if destinations.isEmpty {
+            menu.addItem(withTitle: "No Other Windows", action: nil, keyEquivalent: "")
+            return
+        }
+        for (index, controller) in destinations.enumerated() {
+            let title = controller.window?.title ?? "Window \(index + 1)"
+            let item = NSMenuItem(title: "\(index + 1)  \(title)",
+                                  action: #selector(moveTabToWindow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = controller
+            menu.addItem(item)
+        }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(moveTabToNewWindow(_:)), #selector(moveTabToWindow(_:)):
+            return activeController?.current != nil
+        default:
+            return true
+        }
     }
 
     @objc func starRepo(_ sender: Any?) {

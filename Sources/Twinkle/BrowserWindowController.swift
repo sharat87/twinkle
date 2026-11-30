@@ -729,14 +729,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         return tab
     }
 
-    private func adopt(_ tab: Tab, at index: Int) {
+    func takeCurrentTab() -> Tab? {
+        guard tabs.indices.contains(selected) else { return nil }
+        return detachTab(with: tabs[selected].id)
+    }
+
+    func adopt(_ tab: Tab, at index: Int? = nil) {
         if tabs.count == 1, let blank = current, blank.isBlank, !blank.isPopup {
             blank.close()
             tabs.removeAll()
             selected = -1
         }
         tab.host = self
-        let at = min(index, tabs.count)
+        let at = min(index ?? tabs.count, tabs.count)
         tabs.insert(tab, at: at)
         if at <= selected { selected += 1 }
         table.reloadData()

@@ -7,6 +7,7 @@ enum MainMenu {
     static let newTabInContainer = NSMenu(title: "New Tab in Container")
     static let reopenInContainer = NSMenu(title: "Reopen Tab in Container")
     static let assignSite = NSMenu(title: "Always Open This Site In")
+    static let moveTabToWindow = NSMenu(title: "Move Tab to Window")
     /// Filled by the window controller (its delegate) each time it opens.
     static let recentlyClosed = NSMenu(title: "Recently Closed")
 
@@ -117,9 +118,15 @@ enum MainMenu {
             item("Show Downloads Folder", #selector(AppDelegate.openDownloads(_:)), "j", [.command, .option], target: app),
         ]))
 
+        moveTabToWindow.delegate = app
+        let moveToWindow = NSMenuItem(title: "Move Tab to Window", action: nil, keyEquivalent: "")
+        moveToWindow.submenu = moveTabToWindow
         var tabItems: [NSMenuItem] = [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),
+            .separator(),
+            item("Move Tab to New Window", #selector(AppDelegate.moveTabToNewWindow(_:)), target: app),
+            moveToWindow,
             .separator(),
             item("Show Next Tab", #selector(BrowserWindowController.nextTab(_:)), "]", [.command, .shift]),
             item("Show Previous Tab", #selector(BrowserWindowController.previousTab(_:)), "[", [.command, .shift]),
