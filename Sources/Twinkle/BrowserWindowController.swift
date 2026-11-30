@@ -619,11 +619,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         guard let i = index(of: tab) else { return }
         let fresh = tab.webView?.backForwardList.currentItem == nil
         let front = i == selected
-        openTab(url: url, container: container, at: i + 1, select: front)
+        let new = openTab(url: url, container: container, at: i + 1, select: front)
         if fresh {
+            new.externalURL = tab.externalURL
             closeTab(at: i)
             if front { select(i) }
         }
+    }
+
+    func tab(_ tab: Tab, openIn container: UUID) {
+        if let i = index(of: tab) { reopen(at: i, in: container) }
     }
 
     // MARK: Table
@@ -879,13 +884,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     /// A tab can't change cookie jars while open; it is replaced by a new tab
-    /// in the other container at the same address, as Firefox does.
+    /// in the other container at the same address, as Firefox does, or at
+    /// the link another app opened it with if you haven't left that.
     private func reopen(at row: Int, in container: UUID?) {
         guard tabs.indices.contains(row) else { return }
         let tab = tabs[row]
         guard tab.containerID != container else { return }
         let wasSelected = row == selected
-        openTab(url: tab.url, container: container, at: row + 1, select: wasSelected, title: tab.title, exempt: true)
+        let new = openTab(url: tab.externalURL ?? tab.url, container: container, at: row + 1, select: wasSelected,
+                          title: tab.title, exempt: true)
+        new.externalURL = tab.externalURL
+        new.staysInContainer = true
         closeTab(at: row)
         if wasSelected { select(row) }
     }
@@ -1172,16 +1181,28 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     /// A link from another app switches to a tab already showing it, like
-    /// Safari, the current tab first; otherwise it opens in a new tab.
+    /// Safari, the current tab first; otherwise it opens in a new tab. A
+    /// sign-in link asks for its container first, unless its site has one.
     func open(_ url: URL) {
+        if Address.isSignIn(url), !AppState.shared.containers.isEmpty,
+           AppState.shared.assignment(forHost: url.host()) == nil {
+            return openExternal(url, asking: true)
+        }
         let match = { (tab: Tab) in tab.url.map { Address.samePage($0, url) } ?? false }
         if let tab = current, match(tab) {
             select(selected)
         } else if let i = tabs.firstIndex(where: match) {
             select(i)
         } else {
-            openTab(url: url, container: nil)
+            openExternal(url, asking: false)
         }
+    }
+
+    private func openExternal(_ url: URL, asking: Bool) {
+        let tab = openTab(url: url, container: nil, select: false)
+        tab.externalURL = url
+        tab.asksContainer = asking
+        if let i = index(of: tab) { select(i) }
     }
 
     @objc func focusAddress(_ sender: Any?) {

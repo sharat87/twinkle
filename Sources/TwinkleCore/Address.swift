@@ -106,6 +106,16 @@ public enum Address {
         }
     }
 
+    /// Whether a link starts an OAuth sign-in, as command-line tools open
+    /// (`aws login`, `railway login`, Claude's): which container it opens in
+    /// decides whose session it gets.
+    public static func isSignIn(_ url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        let names = Set(items.map(\.name))
+        return names.contains("client_id") && !names.isDisjoint(with: ["redirect_uri", "response_type"])
+    }
+
     /// The `https:` address to try first for an `http:` one, or nil when it
     /// should load as it is: local hosts, and addresses with a port (an
     /// HTTP server on :8080 seldom answers TLS there).

@@ -47,6 +47,28 @@ import Testing
         #expect(!Address.samePage(u("https://example.com/?a=1"), u("https://example.com/")))
     }
 
+    @Test(arguments: [
+        "https://us-east-1.signin.aws.amazon.com/v1/authorize?response_type=code&client_id=arn:aws:signin:::devtools/same-device&state=x&code_challenge_method=SHA-256&scope=openid&redirect_uri=http://127.0.0.1:53682/oauth/callback",
+        "https://claude.com/cai/oauth/authorize?code=true&client_id=x&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
+        "https://login.example.com/authorize?client_id=x&response_type=code",
+        "HTTPS://login.example.com/?redirect_uri=http%3A%2F%2Flocalhost&client_id=x",
+    ])
+    func signInLink(_ address: String) {
+        #expect(Address.isSignIn(URL(string: address)!))
+    }
+
+    @Test(arguments: [
+        "https://example.com/",
+        "https://example.com/?client_id=x",
+        "https://example.com/?redirect_uri=https%3A%2F%2Fexample.com",
+        "https://example.com/?q=client_id%3Dx%26redirect_uri%3Dy",
+        "https://example.com/#client_id=x&redirect_uri=y",
+        "file:///a?client_id=x&redirect_uri=y",
+    ])
+    func notSignInLink(_ address: String) {
+        #expect(!Address.isSignIn(URL(string: address)!))
+    }
+
     @Test func httpsUpgrade() {
         let up = { (s: String) in Address.httpsUpgrade(URL(string: s)!)?.absoluteString }
         #expect(up("http://example.com/a?b=1#c") == "https://example.com/a?b=1#c")

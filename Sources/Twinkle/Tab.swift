@@ -6,6 +6,18 @@ import WebKit
 private final class TwinkleWebView: WKWebView {
     var contextMenuFrameURL: URL?
     var onOpenFrameInNewTab: ((URL) -> Void)?
+    /// You clicked or typed in the page.
+    var onInput: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        onInput?()
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        onInput?()
+        super.keyDown(with: event)
+    }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
@@ -64,6 +76,8 @@ protocol TabHost: AnyObject {
     func tabWantsClose(_ tab: Tab)
     /// The tab tried to go to a site that always opens in another container.
     func tab(_ tab: Tab, open url: URL, inAssigned container: UUID?)
+    /// You chose where a sign-in link opens (see `asksContainer`).
+    func tab(_ tab: Tab, openIn container: UUID)
     /// The link under the pointer changed; nil when it's off a link.
     func tab(_ tab: Tab, hoversLink url: URL?)
 }
@@ -119,6 +133,19 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// though the site is assigned elsewhere: set when you put it here
     /// yourself (Reopen in Container, Duplicate, a restored session).
     var exemptSite: String?
+    /// The link another app opened the tab with, until you go elsewhere in
+    /// it. Reopen in Container starts from it: where it redirected may only
+    /// work with the cookies it got in this container.
+    var externalURL: URL?
+    /// You put the tab in its container, so where `externalURL` redirects
+    /// stays there too.
+    var staysInContainer = false
+    /// Whether you've clicked or typed in the page since it opened, so that
+    /// going to another address is your doing, not a redirect.
+    private var touched = false
+    /// Asks which container to open in, before loading anything.
+    var asksContainer = false
+    private weak var containerDialog: PageDialog?
     /// When the tab was last in front; idle tabs are unloaded.
     private(set) var lastActive = Date()
     /// Back/forward list and scroll position kept while unloaded.
@@ -190,10 +217,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     var progress: Double { webView?.estimatedProgress ?? 0 }
     var isBlank: Bool { url == nil }
     var isUnloaded: Bool { webView == nil && !isBlank }
-    var isHTTPS: Bool { url?.scheme?.lowercased() == "https" }
+    var isHTTPS: Bool { !asksContainer && url?.scheme?.lowercased() == "https" }
     var hasMixedContent: Bool {
         isHTTPS && !hasTLSError && !showingErrorPage
-            && (webView.map { !$0.hasOnlySecureContent && !$0.isLoading } ?? false)
+            && (webView.map { $0.url != nil && !$0.hasOnlySecureContent && !$0.isLoading } ?? false)
     }
 
     /// For the session and the closed-tabs list.
@@ -211,7 +238,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The web view to show, made and loaded now if it wasn't yet.
     func viewForDisplay() -> WKWebView? {
         lastActive = Date()
-        if webView == nil, let state = unloadedState {
+        if webView == nil, asksContainer {
+            unloadedState = nil
+            webView = makeWebView(configuration: nil)
+            askContainer()
+        } else if webView == nil, let state = unloadedState {
             unloadedState = nil
             let webView = makeWebView(configuration: nil)
             self.webView = webView
@@ -286,7 +317,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     func unload() {
         guard let webView else { return }
         unloadedState = webView.interactionState
-        pendingURL = webView.url
+        pendingURL = webView.url ?? pendingURL
         if let t = webView.title, !t.isEmpty { savedTitle = t }
         close()
         host?.tabDidChange(self)
@@ -295,6 +326,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     func load(_ url: URL) {
         clearTLSError()
         unloadedState = nil
+        externalURL = nil
+        if asksContainer {
+            stopAskingContainer()
+            pendingURL = nil
+        }
         if webView == nil {
             pendingURL = url
             webView = makeWebView(configuration: nil)
@@ -325,6 +361,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     func close() {
         let open = dialogs
         dialogs = []
+        containerDialog = nil
         open.forEach { $0.dismiss() }
         observations = []
         statusByItem = [:]
@@ -377,6 +414,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             guard let self else { return }
             self.host?.tab(self, open: url, inBackground: false)
         }
+        webView.onInput = { [weak self] in self?.touched = true }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -398,7 +436,14 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                     AppState.shared.recordTitle(title, for: url, container: self.containerID)
                 }
             },
-            webView.observe(\.url) { v, _ in changed(v) },
+            webView.observe(\.url) { [weak self] v, _ in
+                // Links, forms and pages that change their own address
+                // (pushState) alike.
+                MainActor.assumeIsolated {
+                    if let self, self.touched { self.externalURL = nil }
+                }
+                changed(v)
+            },
             webView.observe(\.isLoading) { v, _ in changed(v) },
             webView.observe(\.estimatedProgress) { v, _ in changed(v) },
             webView.observe(\.hasOnlySecureContent) { v, _ in changed(v) },
@@ -456,6 +501,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
 
         if action.targetFrame?.isMainFrame == true {
+            if action.navigationType == .backForward { externalURL = nil }
             if let assigned = assignedElsewhere(url, action: action) {
                 host?.tab(self, open: url, inAssigned: assigned)
                 decisionHandler(.cancel)
@@ -505,6 +551,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
               let assignment = AppState.shared.assignment(forHost: url.host()),
               assignment.container?.id != containerID,
               assignment.site != exemptSite else { return nil }
+        if staysInContainer, externalURL != nil, !touched {
+            exemptSite = assignment.site
+            return nil
+        }
         return .some(assignment.container?.id)
     }
 
@@ -811,6 +861,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Follow Link: type a link's or field's text to click or focus it.
     func showHints() {
         guard let webView, dialogs.isEmpty, !webView.subviews.contains(where: { $0 is HintsOverlay }) else { return }
+        touched = true
         Hints.show(in: webView) { [weak self] url in
             guard let self else { return }
             self.host?.tab(self, open: url, inBackground: true)
@@ -828,6 +879,41 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     var pageResponder: NSView? {
         guard let dialog = dialogs.first else { return webView }
         return dialog.focus ?? dialog
+    }
+
+    /// Over the still empty page: No Container, then the containers, numbered
+    /// as in their menus. Escape closes the tab.
+    private func askContainer() {
+        let containers = AppState.shared.containers
+        let list = ChoiceList([.init(title: "No Container", image: nil)]
+            + containers.map { .init(title: $0.name, image: .dot(NSColor(hex: $0.color), size: 14)) })
+        let site = pendingURL?.host() ?? "This link"
+        list.setAccessibilityLabel("Container to open \(site) in")
+        let dialog = PageDialog(title: "Open in which container?", message: "\(site) looks like a sign-in, opened by another app.",
+                                choices: list, ok: "Open", cancel: nil) { [weak self] ok in
+            // Not when the tab closes or goes elsewhere with it still up.
+            guard let self, self.containerDialog != nil else { return }
+            self.containerDialog = nil
+            if !ok {
+                self.host?.tabWantsClose(self)
+            } else if list.selectedRow > 0 {
+                self.host?.tab(self, openIn: containers[list.selectedRow - 1].id)
+            } else {
+                self.asksContainer = false
+                self.staysInContainer = true
+                self.touched = false
+                self.loadPending()
+            }
+        }
+        containerDialog = dialog
+        show(dialog)
+    }
+
+    private func stopAskingContainer() {
+        asksContainer = false
+        let dialog = containerDialog
+        containerDialog = nil
+        dialog?.dismiss()
     }
 
     private func show(_ dialog: PageDialog) {

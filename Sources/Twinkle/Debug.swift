@@ -53,6 +53,13 @@ enum Debug {
                 c.openTab(url: url, container: container?.id)
             }
         }
+        // `./debug.sh external <url>`: as if another app had opened it.
+        DistributedNotificationCenter.default().addObserver(forName: name("external"), object: nil, queue: .main) { note in
+            let url = URL(string: note.object as? String ?? "")
+            MainActor.assumeIsolated {
+                if let url { controller()?.open(url) }
+            }
+        }
         // `./debug.sh type <text>` and `./debug.sh key <name>`: the address
         // field, as if typed, one character at a time.
         DistributedNotificationCenter.default().addObserver(forName: name("type"), object: nil, queue: .main) { note in
@@ -153,14 +160,15 @@ enum Debug {
         }
         // `./debug.sh press <keys>`: real key presses queued to the window,
         // so they go wherever its keyboard focus is. Plain characters, plus
-        // {return}, {escape}, {delete}, {tab}, and {cmd-x}. (Shifted menu
+        // {return}, {escape}, {delete}, {tab}, {up}, {down}, and {cmd-x}. (Shifted menu
         // shortcuts don't match posted events; use `action` for those.)
         DistributedNotificationCenter.default().addObserver(forName: name("press"), object: nil, queue: .main) { note in
             let keys = note.object as? String ?? ""
             MainActor.assumeIsolated {
                 guard let window = controller()?.window else { return }
                 let named: [String: (String, UInt16)] = ["return": ("\r", 36), "escape": ("\u{1b}", 53),
-                                                         "delete": ("\u{7f}", 51), "tab": ("\t", 48)]
+                                                         "delete": ("\u{7f}", 51), "tab": ("\t", 48),
+                                                         "up": ("\u{F700}", 126), "down": ("\u{F701}", 125)]
                 var presses: [(String, UInt16, NSEvent.ModifierFlags)] = []
                 var rest = Substring(keys)
                 while let c = rest.first {
@@ -318,6 +326,7 @@ extension BrowserWindowController {
                     "hasIcon": tab.icon != nil,
                     "exemptSite": tab.exemptSite ?? "",
                     "unloadCheck": tab.unloadCheck,
+                    "externalURL": tab.externalURL?.absoluteString ?? "",
                     "dialog": tab.dialogTitle ?? "",
                     "zoom": tab.webView?.pageZoom ?? 0,
                     "container": AppState.shared.container(tab.containerID)?.name ?? "",

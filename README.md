@@ -6,6 +6,7 @@ My minimal web browser for macOS, built on the system's WebKit. Vibed just for m
 - Light and fast.
 - HTTPS first. If that fails, only then HTTP.
 - Containers with distinct cookiejars, like Firefox.
+- Sign-in links from other apps (`aws login` and the like) ask which container to open in. Reopening a link in another container starts from its original address, not where it redirected.
 - MRU tab switching like Firefox, SublimeText, iTerm2 etc.
 - Hints mode, like Pentadactyl or Vimium, with Cmd-I. Cmd-Shift-I focuses the text field you last typed in, or the first one.
 - Address bar in monospace font, so look-alike letters are easy to tell apart.
@@ -133,6 +134,8 @@ They're the `containers` object in settings.json: each container name is a key, 
 ```
 
 A `domains` entry covers its subdomains, and the most specific entry wins: here `mail.example.com` opens in Work and the rest of `example.com` in Personal. `"none"` means no container (so no container can be called that), and `""` undoes a parent domain's assignment, letting a subdomain open in whichever container its tab is in. Tools › Always Open This Site In sets it from the menu: No Container, a container, or Any Container to unassign. A link or redirect to an assigned site moves to its container: a fresh tab is replaced, a tab with history keeps its page and the site opens beside it. Form posts, reloads, back/forward and pop-ups (sign-in windows talk to their opener) never move. Nor does a tab you put somewhere yourself with Reopen in Container, Duplicate, Reopen Closed Tab or a restored session.
+
+A link from another app opens in no container unless its site is assigned. One that looks like an OAuth sign-in (it has `client_id`, and `redirect_uri` or `response_type`) asks first, before loading anything: ↑/↓ or Tab and Return, the start of a container's name and Return, or just its number, as in `⌃⌘0`–`9`. Escape closes the tab. Where it redirects stays in the container you chose. Until you go elsewhere in a tab another app opened, Reopen in Container starts from the link it was given, so a sign-in that redirected starts afresh.
 
 ### AppleScript
 

@@ -66,20 +66,32 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     private var done: ((Bool) -> Void)?
     /// Called once it's answered, before the page hears the answer.
     var onFinish: (() -> Void)?
-    /// What takes the keyboard while it's up: the first field, else itself.
+    /// What takes the keyboard while it's up: the first field or the
+    /// choices, else itself.
     let focus: NSView?
     let title: String
     /// Asking to open an app, so a page can't stack up more of them.
     var isAppPrompt = false
 
-    init(title: String, message: String?, fields: [NSTextField] = [], ok: String = "OK", cancel: String? = "Cancel",
-         done: @escaping (Bool) -> Void) {
+    init(title: String, message: String?, fields: [NSTextField] = [], choices: ChoiceList? = nil,
+         ok: String = "OK", cancel: String? = "Cancel", done: @escaping (Bool) -> Void) {
         self.done = done
         self.title = title
-        self.focus = fields.first
+        self.focus = fields.first ?? choices
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.withAlphaComponent(0.15).cgColor
+
+        // With choices it's Twinkle asking, not the page, and looks it.
+        let big = choices != nil
+        if big {
+            let background = NSBox(frame: bounds)
+            background.boxType = .custom
+            background.borderWidth = 0
+            background.fillColor = .windowBackgroundColor
+            background.autoresizingMask = [.width, .height]
+            addSubview(background)
+        }
 
         let panel = NSVisualEffectView()
         panel.material = .popover
@@ -90,16 +102,21 @@ final class PageDialog: NSView, NSTextFieldDelegate {
         panel.layer?.borderWidth = 1
         panel.layer?.borderColor = NSColor.separatorColor.cgColor
 
-        let heading = NSTextField(labelWithString: title)
-        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-        heading.lineBreakMode = .byTruncatingMiddle
+        let heading = big ? NSTextField(wrappingLabelWithString: title) : NSTextField(labelWithString: title)
+        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize * (big ? 3 : 1))
+        heading.isSelectable = false
+        if !big { heading.lineBreakMode = .byTruncatingMiddle }
         var rows: [NSView] = [heading]
         if let message, !message.isEmpty {
             let text = NSTextField(wrappingLabelWithString: message)
-            text.isSelectable = true
+            text.isSelectable = !big
             text.maximumNumberOfLines = 20
-            text.lineBreakMode = .byTruncatingTail
-            text.cell?.truncatesLastVisibleLine = true
+            if big {
+                text.font = UI.font
+            } else {
+                text.lineBreakMode = .byTruncatingTail
+                text.cell?.truncatesLastVisibleLine = true
+            }
             rows.append(text)
         }
         for (i, field) in fields.enumerated() {
@@ -110,11 +127,24 @@ final class PageDialog: NSView, NSTextFieldDelegate {
             rows.append(field)
         }
 
-        let okButton = NSButton(title: ok, target: self, action: #selector(okPressed))
+        if let choices {
+            choices.onPick = { [weak self] in self?.finish(true) }
+            rows.append(choices.scrolling())
+        }
+
+        func button(_ title: String, _ action: Selector) -> NSButton {
+            let button = NSButton(title: title, target: self, action: action)
+            if big {
+                button.controlSize = .large
+                button.font = UI.font
+            }
+            return button
+        }
+        let okButton = button(ok, #selector(okPressed))
         okButton.keyEquivalent = "\r"
         var buttons: [NSView] = [NSView()]
         if let cancel {
-            let cancelButton = NSButton(title: cancel, target: self, action: #selector(cancelPressed))
+            let cancelButton = button(cancel, #selector(cancelPressed))
             cancelButton.keyEquivalent = "\u{1b}"
             buttons.append(cancelButton)
         }
@@ -126,8 +156,8 @@ final class PageDialog: NSView, NSTextFieldDelegate {
         let stack = NSStackView(views: rows)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 10
-        stack.setCustomSpacing(16, after: rows[rows.count - 2])
+        stack.spacing = big ? 16 : 10
+        stack.setCustomSpacing(big ? 24 : 16, after: rows[rows.count - 2])
         for row in rows.dropFirst() where row !== buttonRow {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
@@ -138,12 +168,15 @@ final class PageDialog: NSView, NSTextFieldDelegate {
         panel.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(stack)
         addSubview(panel)
+        let width = panel.widthAnchor.constraint(equalToConstant: big ? 640 : 380)
+        width.priority = .defaultHigh
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: panel.topAnchor, constant: 18),
             stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -16),
             stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -20),
-            panel.widthAnchor.constraint(equalToConstant: 380),
+            width,
+            panel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -32),
             panel.centerXAnchor.constraint(equalTo: centerXAnchor),
             panel.topAnchor.constraint(equalTo: topAnchor, constant: 48),
         ])
