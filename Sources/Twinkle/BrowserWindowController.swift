@@ -12,6 +12,20 @@ enum UI {
     static let font = NSFont.systemFont(ofSize: textSize)
 }
 
+private final class LinkHoverBox: NSView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+}
+
 /// The window: the address row and the page on the left, the tab list down
 /// the right, full height. No toolbar: the address row is an ordinary view
 /// level with the traffic lights, so AppKit's toolbar styling never touches it.
@@ -48,7 +62,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private let progressBar = NSView()
     /// The address of the link under the pointer, bottom left of the page.
     private let linkLabel = NSTextField(labelWithString: "")
-    private let linkBox = NSView()
+    private let linkBox = LinkHoverBox()
     private var progressWidth: NSLayoutConstraint!
     private var findBarHeight: NSLayoutConstraint!
     private let findBar = NSStackView()
@@ -330,9 +344,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         linkLabel.translatesAutoresizingMaskIntoConstraints = false
         linkLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         linkBox.wantsLayer = true
-        linkBox.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        linkBox.updateColors()
         linkBox.layer?.borderWidth = 1
-        linkBox.layer?.borderColor = NSColor.separatorColor.cgColor
         linkBox.layer?.cornerRadius = 5
         linkBox.layer?.maskedCorners = [.layerMaxXMaxYCorner]  // top right; the others sit on the page's edges
         linkBox.isHidden = true
