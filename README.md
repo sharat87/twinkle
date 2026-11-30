@@ -15,6 +15,7 @@ My minimal web browser for macOS, built on the system's WebKit. Vibed just for m
 - Everything is under the menubar. No command palette & toolbar icon buttons. Use a fuzzy searcher for menubar via Alfred or Raycast, or ⌘? to search the menus and see their shortcuts.
 - Shortcuts configurable in macOS settings.
 - Permissions always denied. Camera, mic, screen capture etc. This may change later, but not present today.
+- Passkeys and security keys always rejected, both setting up and signing in, with no prompt.
 - Tabs on the right side.
 - No devtools. If you need, use another browser for that.
 - No MCP. There's AppleScript support, which your agent can use.
