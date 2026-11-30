@@ -30,7 +30,7 @@ My minimal web browser for macOS, built on the system's WebKit. Vibed just for m
 
 ## Build and run
 
-No packaged versions for now. Build and perhaps vibe more things yourself. You can ask your agent to build.
+No packaged builds or Homebrew cask yet: I haven't paid for Apple Developer Program membership, so I can't sign and notarize an app for easy installation. For now, build from source using the instructions below; easiest is to ask your coding agent to do it.
 
 Needs macOS 14+ and Swift 6 (the Command Line Tools are enough; Xcode isn't needed).
 
