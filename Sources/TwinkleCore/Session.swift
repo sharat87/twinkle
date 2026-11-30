@@ -39,3 +39,34 @@ public struct Session: Codable, Equatable, Sendable {
     }
 }
 
+/// `session.json` for every open browser window. Decoding an older file with
+/// one top-level `tabs` array treats that as the first window.
+public struct WindowSessions: Codable, Equatable, Sendable {
+    public var windows: [Session]
+    public var selected: Int
+
+    public init(windows: [Session], selected: Int = 0) {
+        self.windows = windows
+        self.selected = selected
+    }
+
+    enum CodingKeys: String, CodingKey { case windows, selected, tabs }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let windows = try c.decodeIfPresent([Session].self, forKey: .windows) {
+            self.windows = windows
+            selected = try c.decodeIfPresent(Int.self, forKey: .selected) ?? 0
+        } else {
+            windows = [try Session(from: decoder)]
+            selected = 0
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(windows, forKey: .windows)
+        try c.encode(selected, forKey: .selected)
+    }
+}
+

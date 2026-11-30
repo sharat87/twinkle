@@ -79,6 +79,25 @@ import Testing
     }
 }
 
+@Suite struct SessionTests {
+    @Test func decodesLegacySingleWindow() throws {
+        let tab = SavedTab(url: "https://example.com", title: "Example", container: nil)
+        let data = try JSONEncoder().encode(Session(tabs: [tab], selected: 0))
+        let sessions = try JSONDecoder().decode(WindowSessions.self, from: data)
+        #expect(sessions.windows == [Session(tabs: [tab], selected: 0)])
+        #expect(sessions.selected == 0)
+    }
+
+    @Test func roundTripsMultipleWindows() throws {
+        let sessions = WindowSessions(windows: [
+            Session(tabs: [], selected: 0),
+            Session(tabs: [SavedTab(url: "https://example.com", title: "", container: nil)], selected: 0),
+        ], selected: 1)
+        let decoded = try JSONDecoder().decode(WindowSessions.self, from: JSONEncoder().encode(sessions))
+        #expect(decoded == sessions)
+    }
+}
+
 @Suite struct SettingsTests {
     @Test func partialFileKeepsDefaults() throws {
         let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"historyDays": 30}"#.utf8))

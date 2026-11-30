@@ -3,9 +3,10 @@ import TwinkleCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var controller: BrowserWindowController?
+    private var controllers: [BrowserWindowController] = []
     /// Links opened from other apps before the window exists.
     private var pendingURLs: [URL] = []
+    private var terminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = AppState.shared
@@ -16,20 +17,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { MainMenu.rebuildContainerMenus() }
         }
 
-        let controller = BrowserWindowController()
-        self.controller = controller
-        Debug.install { [weak self] in self?.controller }
+        let sessions = (try? AppState.shared.files.load(WindowSessions.self, from: AppState.sessionFile))
+            ?? WindowSessions(windows: [Session(tabs: [], selected: 0)])
+        let restored = sessions.windows.isEmpty ? [Session(tabs: [], selected: 0)] : sessions.windows
+        Debug.install { [weak self] in self?.activeController }
         Task {
-            controller.restoreSession()
-            for url in pendingURLs { controller.open(url) }
+            var previous: BrowserWindowController?
+            for session in restored {
+                let controller = makeWindow(session: session, restoreFrame: controllers.isEmpty)
+                controller.showWindow(nil)
+                position(controller, after: previous)
+                previous = controller
+            }
+            let selected = min(max(sessions.selected, 0), controllers.count - 1)
+            controllers[selected].showWindow(nil)
+            for url in pendingURLs { activeController?.open(url) }
             pendingURLs = []
-            controller.showWindow(nil)
             NSApp.activate()
         }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let controller else {
+        guard let controller = activeController else {
             pendingURLs.append(contentsOf: urls)
             return
         }
@@ -44,8 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        terminating = true
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        controller?.saveSession()
+        saveSessions()
         if restarting { relaunch() }
     }
 
@@ -74,10 +88,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Menu actions
 
+    @objc func newWindow(_ sender: Any?) {
+        let controller = makeWindow(session: Session(tabs: [], selected: 0), restoreFrame: false)
+        controller.showWindow(nil)
+        position(controller, after: controllers.dropLast().last)
+        NSApp.activate()
+        saveSessions()
+    }
+
     @objc func starRepo(_ sender: Any?) {
         let url = URL(string: "https://github.com/sharat87/twinkle")!
-        controller?.open(url)
-        controller?.showWindow(nil)
+        activeController?.open(url)
+        activeController?.showWindow(nil)
         NSApp.activate()
     }
 
@@ -141,5 +163,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
             workspace.open([file], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration())
         }
+    }
+
+    private var activeController: BrowserWindowController? {
+        if let key = NSApp.keyWindow?.windowController as? BrowserWindowController { return key }
+        return NSApp.orderedWindows.lazy.compactMap { $0.windowController as? BrowserWindowController }.first
+            ?? controllers.first
+    }
+
+    private func makeWindow(session: Session, restoreFrame: Bool) -> BrowserWindowController {
+        let controller = BrowserWindowController(restoreFrame: restoreFrame)
+        controller.sessionDidChange = { [weak self] in self?.saveSessions() }
+        controller.willClose = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            guard !terminating else { return }
+            let remaining = controllers.filter { $0 !== controller }
+            if !remaining.isEmpty {
+                controllers = remaining
+                controller.prepareToClose()
+            }
+            saveSessions()
+        }
+        controller.restoreSession(session)
+        controllers.append(controller)
+        return controller
+    }
+
+    private func position(_ controller: BrowserWindowController, after previous: BrowserWindowController?) {
+        guard let previous = previous?.window, let window = controller.window else { return }
+        var frame = window.frame
+        frame.origin.x = previous.frame.minX + 28
+        frame.origin.y = previous.frame.maxY - frame.height - 28
+        window.setFrame(frame, display: false)
+    }
+
+    private func saveSessions() {
+        guard !controllers.isEmpty else { return }
+        let selected = activeController.flatMap { active in controllers.firstIndex { $0 === active } } ?? 0
+        let sessions = controllers.map { $0.sessionState() }
+        try? AppState.shared.files.save(WindowSessions(windows: sessions, selected: selected), to: AppState.sessionFile)
+        let saved = sessions.flatMap(\.tabs).map(\.id)
+        BrowserWindowController.removeOrphanedHistories(keeping: Set(saved))
     }
 }

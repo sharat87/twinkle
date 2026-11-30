@@ -32,6 +32,7 @@ enum MainMenu {
         let newInContainer = NSMenuItem(title: "New Tab in Container", action: nil, keyEquivalent: "")
         newInContainer.submenu = newTabInContainer
         main.addItem(submenu("File", [
+            item("New Window", #selector(AppDelegate.newWindow(_:)), "n", target: app),
             item("New Tab", #selector(BrowserWindowController.newTab(_:)), "t"),
             newInContainer,
             item("New Temporary Container Tab", #selector(BrowserWindowController.newTemporaryTab(_:)), "t", [.command, .option]),

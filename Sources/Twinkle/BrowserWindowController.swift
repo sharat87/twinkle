@@ -70,10 +70,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     /// which one ⌃Tab has got to.
     private var switcher: (order: [Tab], position: Int)?
     private let switcherPanel = TabSwitcherPanel()
+    var sessionDidChange: (() -> Void)?
+    var willClose: (() -> Void)?
 
     var current: Tab? { tabs.indices.contains(selected) ? tabs[selected] : nil }
 
-    init() {
+    init(restoreFrame: Bool = true) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -109,11 +111,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         window.contentViewController = split
 
         let frameName = AppState.shared.defaultsName("TwinkleWindow")
-        if !window.setFrameUsingName(frameName) {
+        if !restoreFrame || !window.setFrameUsingName(frameName) {
             window.setContentSize(NSSize(width: 1280, height: 820))
             window.center()
         }
-        window.setFrameAutosaveName(frameName)
+        if restoreFrame { window.setFrameAutosaveName(frameName) }
         alignAddressRow()
 
         let center = NotificationCenter.default
@@ -469,7 +471,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         }
         for index in indices.reversed() { tabs.remove(at: index) }
         for id in Set(closing.compactMap(\.containerID))
-        where AppState.shared.isTemporary(id) && !tabs.contains(where: { $0.containerID == id }) {
+        where AppState.shared.isTemporary(id) && !containerIsOpenInAnyWindow(id) {
             AppState.shared.releaseTemporary(id)
         }
 
@@ -669,23 +671,77 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard tabs.indices.contains(row) else { return nil }
         let item = NSPasteboardItem()
-        item.setString(String(row), forType: .twinkleTab)
+        item.setString(tabs[row].id.uuidString, forType: .twinkleTab)
         return item
     }
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                    proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
-        guard info.draggingSource as? NSTableView === table else { return [] }
+        guard let id = draggedTabID(info) else { return [] }
+        guard tabs.contains(where: { $0.id == id }) || controller(containing: id) != nil else { return [] }
         if op == .on { tableView.setDropRow(row, dropOperation: .above) }
         return .move
     }
 
     func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                    dropOperation: NSTableView.DropOperation) -> Bool {
-        guard let s = info.draggingPasteboard.pasteboardItems?.first?.string(forType: .twinkleTab),
-              let from = Int(s), tabs.indices.contains(from) else { return false }
-        return moveTab(from: from, to: from < row ? row - 1 : row)
+        guard let id = draggedTabID(info) else { return false }
+        if let from = tabs.firstIndex(where: { $0.id == id }) {
+            return moveTab(from: from, to: from < row ? row - 1 : row)
+        }
+        guard let source = controller(containing: id), source !== self,
+              let tab = source.detachTab(with: id) else { return false }
+        adopt(tab, at: row)
+        return true
+    }
+
+    private func draggedTabID(_ info: NSDraggingInfo) -> UUID? {
+        info.draggingPasteboard.pasteboardItems?.first?
+            .string(forType: .twinkleTab)
+            .flatMap(UUID.init(uuidString:))
+    }
+
+    private func controller(containing id: UUID) -> BrowserWindowController? {
+        NSApp.windows.compactMap { $0.windowController as? BrowserWindowController }
+            .first { controller in controller.tabs.contains { $0.id == id } }
+    }
+
+    private func containerIsOpenInAnyWindow(_ id: UUID) -> Bool {
+        NSApp.windows.compactMap { $0.windowController as? BrowserWindowController }
+            .contains { controller in controller.tabs.contains { $0.containerID == id } }
+    }
+
+    private func detachTab(with id: UUID) -> Tab? {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return nil }
+        let tab = tabs.remove(at: index)
+        tab.webView?.removeFromSuperview()
+        if tabs.isEmpty {
+            selected = -1
+            openTab(url: nil, container: tab.containerID)
+        } else {
+            selected = -1
+            table.reloadData()
+            select(min(index, tabs.count - 1))
+        }
+        scheduleSave()
+        return tab
+    }
+
+    private func adopt(_ tab: Tab, at index: Int) {
+        if tabs.count == 1, let blank = current, blank.isBlank, !blank.isPopup {
+            blank.close()
+            tabs.removeAll()
+            selected = -1
+        }
+        tab.host = self
+        let at = min(index, tabs.count)
+        tabs.insert(tab, at: at)
+        if at <= selected { selected += 1 }
+        table.reloadData()
+        select(at)
+        scheduleSave()
     }
 
     /// Moves a tab in the list, keeping the same tab in front.
@@ -1509,9 +1565,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     // MARK: Session
 
-    func restoreSession() {
-        let session = (try? AppState.shared.files.load(Session.self, from: AppState.sessionFile)) ?? nil
-        for saved in session?.tabs ?? [] {
+    func restoreSession(_ session: Session) {
+        for saved in session.tabs {
             guard let url = URL(string: saved.url) else { continue }
             let history = try? Data(contentsOf: Self.historyFolder.appendingPathComponent(saved.id.uuidString))
             writtenHistories[saved.id] = history
@@ -1526,7 +1581,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         if tabs.isEmpty {
             openTab(url: nil, container: nil)
         } else {
-            select(min(max(session?.selected ?? 0, 0), tabs.count - 1))
+            select(min(max(session.selected, 0), tabs.count - 1))
         }
     }
 
@@ -1535,12 +1590,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         saveTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.saveTimer = nil
-                self?.saveSession()
+                self?.sessionDidChange?()
             }
         }
     }
 
-    func saveSession() {
+    func sessionState() -> Session {
         var saved: [SavedTab] = []
         var selectedSaved = 0
         for (i, tab) in tabs.enumerated() {
@@ -1550,8 +1605,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             // Temporary containers don't outlive the app, nor do their tabs.
             if !AppState.shared.isTemporary(tab.containerID), let s = tab.saved { saved.append(s) }
         }
-        try? AppState.shared.files.save(Session(tabs: saved, selected: selectedSaved), to: AppState.sessionFile)
+        let session = Session(tabs: saved, selected: selectedSaved)
         saveHistories(for: Set(saved.map(\.id)))
+        return session
     }
 
     /// Each saved tab's back/forward list, one file per tab in
@@ -1570,17 +1626,37 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                 writtenHistories[tab.id] = data
             }
         }
-        // Closed tabs' lists, and ones no longer saved (temporary containers).
+    }
+
+    static func removeOrphanedHistories(keeping ids: Set<UUID>) {
+        let folder = historyFolder
+        let fm = FileManager.default
         for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
             let id = UUID(uuidString: name)
             guard !(id.map(ids.contains) ?? false) else { continue }
             try? fm.removeItem(at: folder.appendingPathComponent(name))
-            if let id { writtenHistories[id] = nil }
         }
     }
 
     func windowWillClose(_ notification: Notification) {
-        saveSession()
+        saveTimer?.invalidate()
+        saveTimer = nil
+        willClose?()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        MainMenu.recentlyClosed.delegate = self
+    }
+
+    func prepareToClose() {
+        let containers = Set(tabs.compactMap(\.containerID))
+        for tab in tabs { tab.close() }
+        tabs.removeAll()
+        selected = -1
+        for id in containers
+        where AppState.shared.isTemporary(id) && !containerIsOpenInAnyWindow(id) {
+            AppState.shared.releaseTemporary(id)
+        }
     }
 }
 

@@ -172,14 +172,14 @@ The workflow lives in `alfred/`; run that again after changing it, and Alfred of
 
 | | |
 |---|---|
-| `⌘T` new tab (same container) · `⌃⌘0` new tab, no container · `⌃⌘1`–`9` new tab in container · `⌥⌘T` new temporary container | `⌘W` close · `⇧⌘T` reopen closed tab · `⌘P` print (or Save as PDF, from the print panel) |
+| `⌘N` new window · `⌘T` new tab (same container) · `⌃⌘0` new tab, no container · `⌃⌘1`–`9` new tab in container · `⌥⌘T` new temporary container | `⌘W` close · `⇧⌘T` reopen closed tab · `⌘P` print (or Save as PDF, from the print panel) |
 | `⌘L` address · `⌘I` follow link · `⇧⌘I` focus first field (or the last one typed in) · `⌘F` find · `⌘G` / `⇧⌘G` next / previous | `⌘[` / `⌘]` back / forward · `⌘E` the tab's back/forward list (↑/↓ and Return, or click) · `⌘R` reload · `⌥⌘R` reload from origin |
 | `⌃Tab` recently used tabs (hold `⌃`, tap Tab to go further back, `⇧` reverses, Escape cancels) · `⇧⌘]` / `⇧⌘[` next / previous tab · `⌘1`–`⌘9` jump · `⇧⌘↑` / `⇧⌘↓` move tab up / down | `⌘+` (or `⌘=`) / `⌘-` / `⌘0` zoom, remembered per site · `⌃⌘S` tab list · `⇧⌘N` new container |
 | `⌥⇧⌘⌫` clear cookies and data for this site (Tools menu): everything the tab's container holds for the site, then a reload. For sign-ins that get stuck, like AWS. | `⇧⌘C` copy the page's address · `⌥⇧⌘C` copy it as a Markdown link, `[title](address)` |
 
 File › Show QR Code shows the page's address as a QR code, to open it on a phone with its camera; File › Share… is macOS's share sheet (AirDrop, Messages, Notes). Neither has a shortcut; give them one in System Settings.
 
-Drag the blank space in the tab list (above, around or below the tabs) to move the window.
+Drag a tab between windows to move it without reloading the page. Drag it within a tab list to reorder it. Drag the blank space in the tab list (above, around or below the tabs) to move the window.
 
 ⌘-click or middle-click a link to open it in a background tab in the same container; add ⇧ to switch to it. Middle-click a tab to close it. Right-click a tab to reopen it in another container (or a new temporary one), or to unload it now. Right-click a page › Inspect Element opens Safari's Web Inspector.
 
