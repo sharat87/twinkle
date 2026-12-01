@@ -95,6 +95,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var showingErrorPage = false
     /// The next commit is the error page being shown.
     private var errorPageLoading = false
+    /// The address the error page says the ad blocker blocked.
+    private var blockedURL: URL?
+    /// A host you opened from that page anyway: not ad-blocked in this tab
+    /// until it shows a page from another one.
+    var letThroughHost: String?
     /// Whether the current page failed with a TLS or certificate error.
     private(set) var hasTLSError = false
     private(set) var tlsErrorMessage: String?
@@ -482,6 +487,18 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // page itself made the iframe go there; an ad's frame sending
         // itself to an app doesn't.
         let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == ErrorPage.openAnywayScheme {
+            decisionHandler(.cancel)
+            // Only from the error page's own button, not from a page.
+            if showingErrorPage, let blocked = blockedURL, action.navigationType == .formSubmitted,
+               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
+                letThroughHost = blocked.host()?.lowercased()
+                // Still the same visit: the click doesn't count as going elsewhere.
+                touched = false
+                webView.load(URLRequest(url: blocked))
+            }
+            return
+        }
         if !Self.webSchemes.contains(scheme) {
             if action.navigationType == .linkActivated {
                 NSWorkspace.shared.open(url)
@@ -517,7 +534,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             if !errorPageLoading {
                 clearTLSError()
             }
-            Blocker.shared.tune(webView.configuration.userContentController, host: url.host())
+            let host = url.host()?.lowercased()
+            Blocker.shared.tune(webView.configuration.userContentController, host: host,
+                                letThrough: host != nil && host == letThroughHost)
         }
         decisionHandler(.allow)
     }
@@ -662,6 +681,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // The error page commits at the failed address: not a visit.
         showingErrorPage = errorPageLoading
         errorPageLoading = false
+        if !showingErrorPage { blockedURL = nil }
+        if webView.url?.host()?.lowercased() != letThroughHost { letThroughHost = nil }
         if showingErrorPage {
             statusCode = nil
         } else if let item = webView.backForwardList.currentItem {
@@ -749,6 +770,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let failing = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url
         errorPageLoading = true
+        blockedURL = ErrorPage.isBlocked(e) ? failing : nil
         webView.loadHTMLString(ErrorPage.html(error: e, url: failing), baseURL: failing)
     }
 
@@ -984,12 +1006,20 @@ enum UserAgent {
 }
 
 enum ErrorPage {
+    /// Where the blocked page's Open Once button goes; the tab acts on it.
+    static let openAnywayScheme = "twinkle-open-once"
+
+    static func isBlocked(_ error: NSError) -> Bool {
+        error.domain == "WebKitErrorDomain" && error.code == 104
+    }
+
     static func html(error: NSError, url: URL?) -> String {
-        let blocked = error.domain == "WebKitErrorDomain" && error.code == 104
+        let blocked = isBlocked(error)
         let heading = blocked ? "Blocked by the ad blocker" : "Can't open this page"
         let detail = blocked
-            ? "This address is on one of your filter lists. Tools › Turn Off Ad Blocking for This Site lets it through."
+            ? "This address is on one of your filter lists. Tools › Turn Off Ad Blocking for This Site always lets it through."
             : error.localizedDescription
+        let button = blocked && url != nil ? "<form action=\"\(openAnywayScheme):\"><button>Open Once</button></form>" : ""
         return """
         <!doctype html><meta charset="utf-8"><title>\(escape(heading))</title>
         <style>
@@ -998,8 +1028,9 @@ enum ErrorPage {
         main { max-width: 34em; padding: 2em; }
         h1 { font-size: 20px; font-weight: 600; margin: 0 0 .5em; }
         p { color: GrayText; line-height: 1.5; margin: .3em 0; overflow-wrap: anywhere; }
+        button { font: inherit; margin-top: 1em; padding: .3em 1em; }
         </style>
-        <main><h1>\(escape(heading))</h1><p>\(escape(detail))</p><p>\(escape(url?.absoluteString ?? ""))</p></main>
+        <main><h1>\(escape(heading))</h1><p>\(escape(detail))</p><p>\(escape(url?.absoluteString ?? ""))</p>\(button)</main>
         """
     }
 

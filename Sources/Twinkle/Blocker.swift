@@ -26,6 +26,8 @@ final class Blocker {
     private let applied = NSMapTable<WKUserContentController, NSNumber>.weakToStrongObjects()
     private let hosts = NSMapTable<WKUserContentController, NSString>.weakToStrongObjects()
 
+    private let letThrough = NSHashTable<WKUserContentController>.weakObjects()
+
     private var ready = false
     private var waiting: [() -> Void] = []
     private var refreshing = false
@@ -75,15 +77,17 @@ final class Blocker {
     }
 
     /// Called as a tab heads to a new page: the lists go on or off for that
-    /// site before its first request.
-    func tune(_ controller: WKUserContentController, host: String?) {
+    /// site before its first request. `letThrough` keeps them off for this
+    /// page whatever the settings say.
+    func tune(_ controller: WKUserContentController, host: String?, letThrough: Bool = false) {
+        if letThrough { self.letThrough.add(controller) } else { self.letThrough.remove(controller) }
         hosts.setObject(host.map { $0 as NSString }, forKey: controller)
         apply(to: controller, force: false)
     }
 
     private func apply(to controller: WKUserContentController, force: Bool) {
         let host = hosts.object(forKey: controller) as String?
-        let on = AppState.shared.blocks(on: host)
+        let on = !letThrough.contains(controller) && AppState.shared.blocks(on: host)
         if !force, applied.object(forKey: controller)?.boolValue == on { return }
         controller.removeAllContentRuleLists()
         if on { lists.forEach(controller.add) }

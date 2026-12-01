@@ -1417,6 +1417,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         guard let host = current?.url?.host()?.lowercased() else { return }
         let currentlyBlocks = AppState.shared.blocks(on: host)
         AppState.shared.setAdBlockingOff(currentlyBlocks, forHost: host)
+        current?.letThroughHost = nil
         if let webView = current?.webView {
             Blocker.shared.tune(webView.configuration.userContentController, host: host)
             webView.reload()
