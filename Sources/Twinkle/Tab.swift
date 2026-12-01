@@ -788,7 +788,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     @objc(_webView:saveDataToFile:suggestedFilename:mimeType:originatingURL:)
     func webView(_ webView: WKWebView, saveDataToFile data: Data, suggestedFilename: String,
                  mimeType: String?, originatingURL: URL?) {
-        Downloads.shared.save(data, suggestedFilename: suggestedFilename, source: originatingURL, page: webView.url)
+        Downloads.shared.save(data, suggestedFilename: suggestedFilename, source: originatingURL, from: webView)
     }
 
     /// File › Print: the system print panel, with its own PDF button. Only

@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 /// Downloads go through WebKit, so they carry the tab's cookies and
@@ -12,6 +13,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
     private var expectedBytes: [ObjectIdentifier: Int64] = [:]
     private var observations: [ObjectIdentifier: NSKeyValueObservation] = [:]
     private var lastPercent: [ObjectIdentifier: Int] = [:]
+    private var dockProgress: [ObjectIdentifier: DockProgress] = [:]
 
     func track(_ download: WKDownload) {
         download.delegate = self
@@ -31,6 +33,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
         guard percent != lastPercent[id], percent < 100 else { return }
         lastPercent[id] = percent
         let knownTotal = total > 0 ? total : expectedBytes[id] ?? 0
+        dockProgress[id]?.update(completed: completed, total: knownTotal)
         showProgress(id: id, file: file, completed: completed, total: knownTotal, percent: percent)
     }
 
@@ -42,6 +45,8 @@ final class Downloads: NSObject, WKDownloadDelegate {
         let id = ObjectIdentifier(download)
         destinations[id] = file
         if response.expectedContentLength > 0 { expectedBytes[id] = response.expectedContentLength }
+        dockProgress[id] = DockProgress(file: file, total: expectedBytes[id] ?? 0, from: download.webView,
+                                        cancel: { [weak self] in self?.cancel(id) })
         showProgress(id: id, file: file, completed: 0, total: expectedBytes[id] ?? 0, percent: 0)
         completionHandler(file)
     }
@@ -52,9 +57,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
             Self.recordWhereFrom(file, source: download.originalRequest?.url, page: download.webView?.url)
             Status.show("Downloaded \(file.lastPathComponent)", file: file)
             NSApp.requestUserAttention(.informationalRequest)
-            // Bounces the Downloads stack in the Dock, as Safari does.
-            DistributedNotificationCenter.default().post(
-                name: .init("com.apple.DownloadFileFinished"), object: file.path)
+            dockProgress[id]?.finish()
         }
         forget(id)
     }
@@ -69,7 +72,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
     }
 
     /// A file the page already has, like the PDF on screen.
-    func save(_ data: Data, suggestedFilename: String, source: URL?, page: URL?) {
+    func save(_ data: Data, suggestedFilename: String, source: URL?, from webView: WKWebView) {
         let directory = AppState.shared.downloadsDirectory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = Self.unique(directory.appendingPathComponent(Self.clean(suggestedFilename)))
@@ -79,10 +82,9 @@ final class Downloads: NSObject, WKDownloadDelegate {
             Status.show("Couldn't save \(file.lastPathComponent): \(error.localizedDescription)", sticky: true)
             return
         }
-        Self.recordWhereFrom(file, source: source, page: page)
+        Self.recordWhereFrom(file, source: source, page: webView.url)
         Status.show("Downloaded \(file.lastPathComponent)", file: file)
-        DistributedNotificationCenter.default().post(
-            name: .init("com.apple.DownloadFileFinished"), object: file.path)
+        DockProgress(file: file, total: Int64(data.count), from: webView).finish()
     }
 
     private func forget(_ id: ObjectIdentifier) {
@@ -91,6 +93,8 @@ final class Downloads: NSObject, WKDownloadDelegate {
         expectedBytes[id] = nil
         observations[id] = nil
         lastPercent[id] = nil
+        dockProgress[id]?.stop()
+        dockProgress[id] = nil
     }
 
     private func showProgress(id: ObjectIdentifier, file: URL, completed: Int64, total: Int64, percent: Int) {
@@ -154,5 +158,100 @@ final class Downloads: NSObject, WKDownloadDelegate {
             if !fm.fileExists(atPath: candidate.path) { return candidate }
             n += 1
         }
+    }
+}
+
+/// A download as the Dock sees it, as Safari's are: the file's icon flies from
+/// the page to the Downloads stack when it starts, and the stack shows its
+/// progress and bounces when it's done. The Dock does all of that for progress
+/// published on a file in the folder.
+@MainActor
+private final class DockProgress {
+    /// Roughly how long the flight takes. The Dock bounces as soon as the
+    /// progress ends, and skips the flight if it ended before it looked, so a
+    /// quick download stays published until its icon has landed.
+    private static let flight: TimeInterval = 1.2
+
+    private let progress: Progress
+    private let published = Date()
+    private var ended = false
+
+    init(file: URL, total: Int64, from webView: WKWebView?, cancel: (() -> Void)? = nil) {
+        var info: [ProgressUserInfoKey: Any] = [
+            .fileOperationKindKey: Progress.FileOperationKind.downloading,
+            .fileURLKey: file,
+        ]
+        if let rect = Self.start(in: webView) {
+            info[.fileAnimationImageKey] = Self.icon(for: file, size: rect.size)
+            info[.fileAnimationImageOriginalRectKey] = NSValue(rect: rect)
+        }
+        progress = Progress(parent: nil, userInfo: info)
+        progress.kind = .file
+        progress.totalUnitCount = total > 0 ? total : -1
+        progress.isPausable = false
+        progress.isCancellable = cancel != nil
+        if let cancel {
+            // The x in Finder and in the Downloads stack.
+            progress.cancellationHandler = { DispatchQueue.main.async(execute: cancel) }
+        }
+        progress.publish()
+    }
+
+    func update(completed: Int64, total: Int64) {
+        guard !ended else { return }
+        if total > 0 { progress.totalUnitCount = total }
+        progress.completedUnitCount = completed
+    }
+
+    func finish() {
+        guard !ended else { return }
+        ended = true
+        let progress = progress
+        progress.isCancellable = false
+        let wait = max(0, Self.flight - Date().timeIntervalSince(published))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            // However many bytes were expected, they're all here.
+            progress.totalUnitCount = max(1, progress.completedUnitCount)
+            progress.completedUnitCount = progress.totalUnitCount
+            progress.unpublish()
+        }
+    }
+
+    /// Ended without a file: nothing to bounce for.
+    func stop() {
+        guard !ended else { return }
+        ended = true
+        progress.unpublish()
+    }
+
+    /// Where the icon takes off, in screen coordinates: the mouse (on the link
+    /// just clicked), or the middle of the page if it's elsewhere. Nil when the
+    /// page isn't on screen.
+    private static func start(in webView: WKWebView?) -> NSRect? {
+        guard let webView, let window = webView.window, window.isVisible, !window.isMiniaturized,
+              !webView.isHiddenOrHasHiddenAncestor else { return nil }
+        let page = window.convertToScreen(webView.convert(webView.bounds, to: nil))
+        let mouse = NSEvent.mouseLocation
+        let center = page.contains(mouse) ? mouse : NSPoint(x: page.midX, y: page.midY)
+        return NSRect(x: center.x - 32, y: center.y - 32, width: 64, height: 64)
+    }
+
+    /// The file's icon as a single bitmap: it's sent to the Dock as data, and
+    /// an icon with all its sizes is tens of megabytes.
+    private static func icon(for file: URL, size: NSSize) -> NSImage {
+        let type = UTType(filenameExtension: file.pathExtension) ?? .data
+        let icon = NSWorkspace.shared.icon(for: type)
+        let image = NSImage(size: size)
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return image }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        icon.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        image.addRepresentation(bitmap)
+        return image
     }
 }
