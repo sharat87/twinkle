@@ -1705,9 +1705,11 @@ final class TabCell: NSTableCellView {
     static let identifier = NSUserInterfaceItemIdentifier("TabCell")
 
     private let favicon = NSImageView()
-    private let title = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let title = Unmovable.Label(labelWithString: "")
+    private let spinner = Unmovable.Spinner()
     private let speaker = NSImageView()
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     init() {
         super.init(frame: .zero)
@@ -1852,7 +1854,21 @@ enum ContainerMenus {
 /// A tab row whose selection stays in the accent colour when the focus
 /// moves to the page, instead of fading to the unemphasized grey, and
 /// draws the container indicator strip in the gutter outside the pill.
+/// The top tab sits under the transparent title bar, where any view that
+/// says it can move the window does, even while a tab is being dragged.
+/// Rows, cells and labels say so by default, so the tab list's views don't.
+enum Unmovable {
+    final class Label: NSTextField {
+        override var mouseDownCanMoveWindow: Bool { false }
+    }
+    final class Spinner: NSProgressIndicator {
+        override var mouseDownCanMoveWindow: Bool { false }
+    }
+}
+
 final class TabRowView: NSTableRowView {
+    override var mouseDownCanMoveWindow: Bool { false }
+
     var containerColor: NSColor? {
         didSet {
             if containerColor != oldValue { needsDisplay = true }
