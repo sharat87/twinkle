@@ -116,6 +116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === MainMenu.tabs {
+            fillTabsMenu(menu)
+            return
+        }
         guard menu === MainMenu.moveTabToWindow else { return }
         menu.removeAllItems()
         let source = activeController
@@ -132,6 +136,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item.representedObject = controller
             menu.addItem(item)
         }
+    }
+
+    /// Tabs: one item per tab in the front window, top to bottom, with a
+    /// check on the one showing.
+    private func fillTabsMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard let controller = activeController, !controller.tabs.isEmpty else {
+            menu.addItem(withTitle: "No Tabs", action: nil, keyEquivalent: "")
+            return
+        }
+        for tab in controller.tabs {
+            let item = NSMenuItem(title: tab.title, action: #selector(showTab(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = tab
+            // As in the tab list: a globe for pages without a favicon.
+            item.image = (tab.icon ?? TabCell.placeholder).map { icon in
+                let small = icon.copy() as! NSImage
+                small.size = NSSize(width: 16, height: 16)
+                return small
+            }
+            // macOS 27 hides menu item images unless asked to show them.
+            if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
+            if tab === controller.current { item.state = .on }
+            menu.addItem(item)
+        }
+    }
+
+    @objc func showTab(_ sender: NSMenuItem) {
+        guard let tab = sender.representedObject as? Tab,
+              let controller = controllers.first(where: { $0.tabs.contains { $0 === tab } }),
+              let index = controller.tabs.firstIndex(where: { $0 === tab }) else { return }
+        controller.select(index)
+        controller.showWindow(nil)
+        NSApp.activate()
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

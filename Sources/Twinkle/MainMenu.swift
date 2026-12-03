@@ -10,6 +10,10 @@ enum MainMenu {
     static let moveTabToWindow = NSMenu(title: "Move Tab to Window")
     /// Filled by the window controller (its delegate) each time it opens.
     static let recentlyClosed = NSMenu(title: "Recently Closed")
+    /// The front window's tabs, as in its tab list: filled by the app
+    /// delegate each time it opens (or is read through accessibility, as
+    /// Alfred's menu bar search does), so each tab can be found by name.
+    static let tabs = NSMenu(title: "Tabs")
 
     static func build(app: AppDelegate) -> NSMenu {
         let main = NSMenu()
@@ -117,6 +121,11 @@ enum MainMenu {
             .separator(),
             item("Show Downloads Folder", #selector(AppDelegate.openDownloads(_:)), "j", [.command, .option], target: app),
         ]))
+
+        tabs.delegate = app
+        let tabsItem = NSMenuItem(title: "Tabs", action: nil, keyEquivalent: "")
+        tabsItem.submenu = tabs
+        main.addItem(tabsItem)
 
         moveTabToWindow.delegate = app
         let moveToWindow = NSMenuItem(title: "Move Tab to Window", action: nil, keyEquivalent: "")
