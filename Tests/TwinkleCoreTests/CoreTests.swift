@@ -82,6 +82,74 @@ import Testing
         #expect(up("http://printer.local/") == nil)
         #expect(up("about:blank") == nil)
     }
+
+    @Test(arguments: [
+        ("abc.sharats.me", "https://abc.sharats.me", "abc.sharats.me"),
+        ("  abc.sharats.me\n", "https://abc.sharats.me", "abc.sharats.me"),
+        ("`abc.sharats.me`", "https://abc.sharats.me", "abc.sharats.me"),
+        ("(abc.sharats.me)", "https://abc.sharats.me", "abc.sharats.me"),
+        ("abc.sharats.me.", "https://abc.sharats.me", "abc.sharats.me"),
+        ("abc.sharats.me,", "https://abc.sharats.me", "abc.sharats.me"),
+        ("abc.sharats.me/docs/page?a=1#top", "https://abc.sharats.me/docs/page?a=1#top", "abc.sharats.me/docs/page?a=1#top"),
+        ("https://abc.sharats.me/a", "https://abc.sharats.me/a", "https://abc.sharats.me/a"),
+        ("http://abc.sharats.me", "http://abc.sharats.me", "http://abc.sharats.me"),
+        ("<https://abc.sharats.me>", "https://abc.sharats.me", "https://abc.sharats.me"),
+        ("https://en.wikipedia.org/wiki/Swift_(language)", "https://en.wikipedia.org/wiki/Swift_(language)", "https://en.wikipedia.org/wiki/Swift_(language)"),
+        ("localhost:3000", "http://localhost:3000", "localhost:3000"),
+        ("localhost:3000/api", "http://localhost:3000/api", "localhost:3000/api"),
+        ("localhost", "http://localhost", "localhost"),
+        ("127.0.0.1:8080/health", "http://127.0.0.1:8080/health", "127.0.0.1:8080/health"),
+        ("[::1]:8080", "http://[::1]:8080", "[::1]:8080"),
+        ("myserver:8080", "http://myserver:8080", "myserver:8080"),
+        ("printer.local", "http://printer.local", "printer.local"),
+        ("github.com/@sharats", "https://github.com/@sharats", "github.com/@sharats"),
+        ("http://go/links", "http://go/links", "http://go/links"),
+    ])
+    func selectedURLMatches(input: String, expectedURL: String, expectedLabel: String) {
+        let result = Address.selectedURL(input)
+        #expect(result?.url.absoluteString == expectedURL)
+        #expect(result?.label == expectedLabel)
+    }
+
+    @Test(arguments: [
+        "",
+        "   ",
+        "hello world",
+        "swift",
+        "1.5",
+        "v2.0",
+        "12:30",
+        "16:9",
+        "alice@example.com",
+        "mailto:alice@example.com",
+        "about:blank",
+        "file:///etc/hosts",
+        "data:text/html,hi",
+        "javascript:alert(1)",
+        "ftp://files.example.com",
+        "s3://bucket/key",
+        "https://",
+        "https://...",
+        "http://[not-ip]",
+        "[not-ip]",
+        "foo.bar:99999",
+        "foo.bar:0",
+        "-bad.com",
+        "bad-.com",
+        "a..b.com",
+        "foo_bar.com",
+    ])
+    func selectedURLRejects(input: String) {
+        #expect(Address.selectedURL(input) == nil)
+    }
+
+    @Test func selectedURLTruncatesLongLabel() {
+        let long = "https://abc.sharats.me/a/very/long/path/that/should/be/truncated/in/the/menu"
+        let result = Address.selectedURL(long)
+        #expect(result?.url.absoluteString == long)
+        #expect(result?.label.count == 50)
+        #expect(result?.label.hasSuffix("…") == true)
+    }
 }
 
 @Suite struct WindowTitleTests {

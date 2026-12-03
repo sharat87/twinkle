@@ -5,7 +5,8 @@ import WebKit
 @MainActor
 private final class TwinkleWebView: WKWebView {
     var contextMenuFrameURL: URL?
-    var onOpenFrameInNewTab: ((URL) -> Void)?
+    var contextMenuSelectedURL: Address.SelectedURL?
+    var onOpenInNewTab: ((URL) -> Void)?
     /// You clicked or typed in the page.
     var onInput: (() -> Void)?
 
@@ -21,29 +22,49 @@ private final class TwinkleWebView: WKWebView {
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
-        guard contextMenuFrameURL != nil else { return }
-        let action = #selector(openFrameInNewTab(_:))
-        guard !menu.items.contains(where: { $0.action == action }) else { return }
-
-        let item = NSMenuItem(title: "Open Frame in New Tab", action: action, keyEquivalent: "")
-        item.target = self
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
-        menu.addItem(item)
+        let searchIndex = menu.items.firstIndex { $0.identifier?.rawValue == "WKMenuItemIdentifierSearchWeb" }
+        let isSelectionMenu = searchIndex != nil
+            || menu.items.contains { $0.identifier?.rawValue == "WKMenuItemIdentifierCopy" }
+        if isSelectionMenu, let selected = contextMenuSelectedURL {
+            let action = #selector(openURLInNewTab(_:))
+            if !menu.items.contains(where: { $0.action == action }) {
+                let item = NSMenuItem(title: "Open \(selected.label) in new tab", action: action, keyEquivalent: "")
+                item.target = self
+                item.representedObject = selected.url
+                menu.insertItem(item, at: searchIndex ?? 0)
+            }
+        }
+        if let frameURL = contextMenuFrameURL {
+            let action = #selector(openFrameInNewTab(_:))
+            if !menu.items.contains(where: { $0.action == action }) {
+                let item = NSMenuItem(title: "Open Frame in New Tab", action: action, keyEquivalent: "")
+                item.target = self
+                item.representedObject = frameURL
+                if !menu.items.isEmpty { menu.addItem(.separator()) }
+                menu.addItem(item)
+            }
+        }
     }
 
     override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
         super.didCloseMenu(menu, with: event)
         contextMenuFrameURL = nil
+        contextMenuSelectedURL = nil
     }
 
-    @objc private func openFrameInNewTab(_ sender: Any?) {
-        guard let contextMenuFrameURL else { return }
-        onOpenFrameInNewTab?(contextMenuFrameURL)
+    @objc private func openURLInNewTab(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        onOpenInNewTab?(url)
+    }
+
+    @objc private func openFrameInNewTab(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        onOpenInNewTab?(url)
     }
 }
 
 @MainActor
-private final class FrameContextMenuHandler: NSObject, WKScriptMessageHandler {
+private final class ContextMenuHandler: NSObject, WKScriptMessageHandler {
     weak var webView: TwinkleWebView?
 
     init(webView: TwinkleWebView) {
@@ -52,6 +73,9 @@ private final class FrameContextMenuHandler: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let webView, message.webView === webView else { return }
+        let selected = (message.body as? String).flatMap(Address.selectedURL)
+        webView.contextMenuSelectedURL = selected
+
         guard !message.frameInfo.isMainFrame else {
             webView.contextMenuFrameURL = nil
             return
@@ -403,19 +427,33 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         FocusField.install(config.userContentController)
 
         let webView = TwinkleWebView(frame: .zero, configuration: config)
-        let handlerName = "twinkleFrameContextMenu_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        let handlerName = "twinkleContextMenu_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
         let controller = config.userContentController
-        controller.add(FrameContextMenuHandler(webView: webView), name: handlerName)
+        controller.add(ContextMenuHandler(webView: webView), name: handlerName)
         controller.addUserScript(WKUserScript(
             source: """
-                window.addEventListener("contextmenu", function () {
-                    window.webkit.messageHandlers["\(handlerName)"].postMessage(null);
+                window.addEventListener("contextmenu", function (event) {
+                    var text = "";
+                    var el = (event.composedPath && event.composedPath()[0]) || event.target;
+                    var isField = el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
+                    if (isField) {
+                        if (el.type !== "password" && typeof el.selectionStart === "number") {
+                            var start = el.selectionStart, end = el.selectionEnd;
+                            if (typeof start === "number" && typeof end === "number" && end > start) {
+                                text = el.value.slice(start, end);
+                            }
+                        }
+                    } else {
+                        var sel = window.getSelection();
+                        if (sel && !sel.isCollapsed) { text = sel.toString(); }
+                    }
+                    window.webkit.messageHandlers["\(handlerName)"].postMessage(text);
                 }, true);
                 """,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false
         ))
-        webView.onOpenFrameInNewTab = { [weak self] url in
+        webView.onOpenInNewTab = { [weak self] url in
             guard let self else { return }
             self.host?.tab(self, open: url, inBackground: false)
         }

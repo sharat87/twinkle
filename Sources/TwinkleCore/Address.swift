@@ -62,6 +62,114 @@ public enum Address {
         return URL(string: "\(scheme)://\(input)")
     }
 
+    public struct SelectedURL: Equatable, Sendable {
+        public let url: URL
+        public let label: String
+
+        public init(url: URL, label: String) {
+            self.url = url
+            self.label = label
+        }
+    }
+
+    /// Turns selected page text into a web URL to open from the context menu,
+    /// or nil when it doesn't look like one. Unlike `asURL`, this only accepts
+    /// `http`/`https` links and bare hosts (not `file:`, `data:`, `about:`,
+    /// other schemes, or email addresses).
+    public static func selectedURL(_ raw: String) -> SelectedURL? {
+        var input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wrappers: [(Character, Character)] = [("(", ")"), ("<", ">"), ("\"", "\""), ("'", "'"), ("`", "`")]
+        while input.count >= 2, let first = input.first, let last = input.last,
+              wrappers.contains(where: { $0.0 == first && $0.1 == last }) {
+            input = String(input.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !input.isEmpty, !input.contains(where: \.isWhitespace) else { return nil }
+        if let url = parseSelectedWebURL(input) {
+            return SelectedURL(url: url, label: truncateLabel(input))
+        }
+        // Trailing sentence punctuation caught by drag-selecting prose.
+        let cleaned = String(input.reversed().drop(while: { ".,;".contains($0) }).reversed())
+        if cleaned != input, !cleaned.isEmpty, let url = parseSelectedWebURL(cleaned) {
+            return SelectedURL(url: url, label: truncateLabel(cleaned))
+        }
+        return nil
+    }
+
+    private static func parseSelectedWebURL(_ input: String) -> URL? {
+        if let schemeEnd = input.range(of: "://") {
+            let scheme = input[..<schemeEnd.lowerBound].lowercased()
+            guard scheme == "http" || scheme == "https",
+                  let url = URL(string: input),
+                  let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let host = parts.host, !host.isEmpty else { return nil }
+            if let port = parts.port, !(1...65535).contains(port) { return nil }
+            guard isValidSelectedHost(host.lowercased(), requireTLD: false, hasPort: parts.port != nil) else { return nil }
+            return url
+        }
+
+        // Bare host/path: reject user@host (email addresses) and invalid ports.
+        var authority = Substring(input)
+        if let end = authority.firstIndex(where: { "/?#".contains($0) }) { authority = authority[..<end] }
+        guard !authority.isEmpty, !authority.contains("@") else { return nil }
+
+        let host: String
+        let hasPort: Bool
+        if authority.hasPrefix("[") {
+            guard let close = authority.firstIndex(of: "]") else { return nil }
+            host = String(authority[...close]).lowercased()
+            let rest = authority[authority.index(after: close)...]
+            if rest.isEmpty {
+                hasPort = false
+            } else {
+                guard rest.hasPrefix(":"), isValidPort(rest.dropFirst()) else { return nil }
+                hasPort = true
+            }
+        } else if let colon = authority.firstIndex(of: ":") {
+            guard isValidPort(authority[authority.index(after: colon)...]) else { return nil }
+            host = String(authority[..<colon]).lowercased()
+            hasPort = true
+        } else {
+            host = String(authority).lowercased()
+            hasPort = false
+        }
+
+        guard isValidSelectedHost(host, requireTLD: true, hasPort: hasPort) else { return nil }
+        let scheme = isLocal(host) ? "http" : "https"
+        return URL(string: "\(scheme)://\(input)")
+    }
+
+    private static func isValidPort(_ port: Substring) -> Bool {
+        !port.isEmpty && port.count <= 5 && port.allSatisfy(\.isNumber)
+            && (Int(port).map { (1...65535).contains($0) } ?? false)
+    }
+
+    private static func isIPv6Literal(_ host: String) -> Bool {
+        guard host.hasPrefix("["), host.hasSuffix("]") else { return false }
+        let inner = host.dropFirst().dropLast()
+        return inner.contains(":") && !inner.isEmpty && inner.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
+    }
+
+    private static func isValidSelectedHost(_ host: String, requireTLD: Bool, hasPort: Bool) -> Bool {
+        if host == "localhost" || isIPv4(host) || isIPv6Literal(host) { return true }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let validLabels = labels.allSatisfy { label in
+            !label.isEmpty && !label.hasPrefix("-") && !label.hasSuffix("-")
+                && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+        }
+        guard validLabels else { return false }
+        if labels.count == 1 {
+            guard host.contains(where: \.isLetter) else { return false }
+            return !requireTLD || hasPort
+        }
+        if !requireTLD { return true }
+        guard let tld = labels.last else { return false }
+        return (tld.count >= 2 && tld.allSatisfy(\.isLetter)) || (tld.hasPrefix("xn--") && tld.count > 4)
+    }
+
+    private static func truncateLabel(_ text: String, maxLength: Int = 50) -> String {
+        text.count > maxLength ? String(text.prefix(maxLength - 1)) + "…" : text
+    }
+
     /// The host part of something like `user@example.com:8080/path?q#f`.
     static func host(of input: String) -> String? {
         var rest = Substring(input)
