@@ -215,13 +215,26 @@ public enum Address {
     }
 
     /// Whether a link starts an OAuth sign-in, as command-line tools open
-    /// (`aws login`, `railway login`, Claude's): which container it opens in
-    /// decides whose session it gets.
-    public static func isSignIn(_ url: URL) -> Bool {
+    /// (`aws login`, `railway login`, `gh auth login`, Claude's): which
+    /// container it opens in decides whose session it gets. Either an
+    /// authorization request, or a device-flow page where you type the code
+    /// the tool shows (`github.com/login/device`, `microsoft.com/devicelogin`),
+    /// or a sign-in page that returns to one of those
+    /// (`github.com/login?return_to=…/login/device`).
+    public static func isSignIn(_ url: URL, depth: Int = 0) -> Bool {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        let segments = parts.path.lowercased().split(separator: "/")
+        if segments.contains(where: { ["device", "devicelogin", "deviceauth"].contains($0) }) { return true }
+        let items = parts.queryItems ?? []
         let names = Set(items.map(\.name))
-        return names.contains("client_id") && !names.isDisjoint(with: ["redirect_uri", "response_type"])
+        if names.contains("user_code") { return true }
+        if names.contains("client_id") && !names.isDisjoint(with: ["redirect_uri", "response_type"]) { return true }
+        guard depth < 2 else { return false }
+        return items.contains { item in
+            guard let value = item.value, let inner = URL(string: value) else { return false }
+            return isSignIn(inner, depth: depth + 1)
+        }
     }
 
     /// The `https:` address to try first for an `http:` one, or nil when it

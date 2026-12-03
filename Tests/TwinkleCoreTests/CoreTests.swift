@@ -52,6 +52,11 @@ import Testing
         "https://claude.com/cai/oauth/authorize?code=true&client_id=x&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
         "https://login.example.com/authorize?client_id=x&response_type=code",
         "HTTPS://login.example.com/?redirect_uri=http%3A%2F%2Flocalhost&client_id=x",
+        "https://github.com/login/device",
+        "https://github.com/login?return_to=https%3A%2F%2Fgithub.com%2Flogin%2Fdevice",
+        "https://microsoft.com/devicelogin",
+        "https://login.microsoftonline.com/common/oauth2/deviceauth",
+        "https://example.auth0.com/activate?user_code=ABCD-EFGH",
     ])
     func signInLink(_ address: String) {
         #expect(Address.isSignIn(URL(string: address)!))
@@ -64,6 +69,9 @@ import Testing
         "https://example.com/?q=client_id%3Dx%26redirect_uri%3Dy",
         "https://example.com/#client_id=x&redirect_uri=y",
         "file:///a?client_id=x&redirect_uri=y",
+        "https://example.com/devices",
+        "https://example.com/?next=https%3A%2F%2Fexample.com%2Fsettings",
+        "https://example.com/?u=file%3A%2F%2F%2Flogin%2Fdevice",
     ])
     func notSignInLink(_ address: String) {
         #expect(!Address.isSignIn(URL(string: address)!))
