@@ -61,14 +61,14 @@ enum SafariImporter {
         if cookieBlocked { blocked = true }
 
         if blocked && lines.isEmpty && cookies.isEmpty {
-            askForAccess()
+            Importing.askForAccess(browser: "Safari", menuItem: "Import from Safari…")
             return
         }
 
         Task { @MainActor in
             if !cookies.isEmpty {
                 Status.show("Importing \(cookies.count) cookies from Safari…")
-                lines.append(await importCookies(cookies))
+                lines.append(await Importing.importCookies(cookies))
                 Status.show("Imported from Safari.")
             } else if let cookieError {
                 lines.append("Cookies: \(cookieError)")
@@ -84,9 +84,14 @@ enum SafariImporter {
         }
     }
 
+}
+
+/// What the Safari and Chrome imports share.
+@MainActor
+enum Importing {
     /// Each cookie into its site's container (or none). Expired ones and
     /// ones WebKit won't take are skipped.
-    private static func importCookies(_ cookies: [Safari.Cookie]) async -> String {
+    static func importCookies(_ cookies: [BrowserCookie]) async -> String {
         let now = Date()
         var perContainer: [String: Int] = [:]
         var skipped = 0
@@ -104,7 +109,7 @@ enum SafariImporter {
         return "Cookies: \(total)" + (breakdown.isEmpty ? "" : " (\(breakdown))") + (skipped > 0 ? "; \(skipped) expired or invalid skipped." : ".")
     }
 
-    static func httpCookie(_ c: Safari.Cookie) -> HTTPCookie? {
+    static func httpCookie(_ c: BrowserCookie) -> HTTPCookie? {
         var properties: [HTTPCookiePropertyKey: Any] = [
             .domain: c.domain,
             .path: c.path.isEmpty ? "/" : c.path,
@@ -117,13 +122,13 @@ enum SafariImporter {
         return HTTPCookie(properties: properties)
     }
 
-    private static func askForAccess() {
+    static func askForAccess(browser: String, menuItem: String) {
         let alert = NSAlert()
-        alert.messageText = "Twinkle can't read Safari's data"
+        alert.messageText = "Twinkle can't read \(browser)'s data"
         alert.informativeText = """
-        macOS keeps Safari's history, bookmarks and cookies behind Full Disk Access. In System Settings › \
+        macOS keeps \(browser)'s history, bookmarks and cookies behind Full Disk Access. In System Settings › \
         Privacy & Security › Full Disk Access, add Twinkle (\(Bundle.main.bundlePath)) and turn it on. \
-        Then quit and reopen Twinkle, and choose File › Import from Safari… again.
+        Then quit and reopen Twinkle, and choose File › \(menuItem) again.
         """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")

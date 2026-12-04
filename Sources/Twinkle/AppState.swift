@@ -390,6 +390,12 @@ final class AppState {
         bookmarkIndexCache = nil
     }
 
+    /// Bookmarks as bookmarks.json has them now.
+    var bookmarkList: [Bookmark] {
+        loadBookmarks()
+        return bookmarks
+    }
+
     /// Bookmarks as an index, with visits from history where there are any.
     var bookmarkIndex: HistoryIndex {
         loadBookmarks()

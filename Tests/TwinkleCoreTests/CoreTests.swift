@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import CommonCrypto
 @testable import TwinkleCore
 
 @Suite struct AddressTests {
@@ -714,7 +715,7 @@ import Testing
                                ("example.com", "id", "/app", "42", year2030, 0)])
         let cookies = try Safari.cookies(binary: data)
         #expect(cookies.count == 2)
-        #expect(cookies[0] == Safari.Cookie(domain: ".github.com", name: "logged_in", path: "/", value: "yes",
+        #expect(cookies[0] == BrowserCookie(domain: ".github.com", name: "logged_in", path: "/", value: "yes",
                                            expires: Date(timeIntervalSince1970: 1_900_000_000), secure: true, httpOnly: true))
         #expect(cookies[0].host == "github.com")
         #expect(cookies[1].path == "/app" && !cookies[1].secure && !cookies[1].httpOnly)
@@ -848,5 +849,153 @@ import Testing
         let off = Domains(["*": DomainSettings(keepTrackingParameters: true), "a.com": DomainSettings(keepTrackingParameters: false)])
         #expect(!off.stripsTrackingParameters(on: "b.com"))
         #expect(off.stripsTrackingParameters(on: "a.com"))
+    }
+}
+
+@Suite struct ChromeImportTests {
+    func sqlite(_ file: URL, _ sql: String) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        p.arguments = [file.path, sql]
+        try p.run()
+        p.waitUntilExit()
+    }
+
+    func tempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("twinkle-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Microseconds since 1601, as Chrome counts.
+    func chromeTime(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 + 11_644_473_600) * 1_000_000) }
+
+    @Test func readsProfiles() throws {
+        let state = #"{"profile": {"last_used": "Profile 2", "info_cache": {"Default": {"name": "Personal"}, "Profile 2": {"name": "Work"}}}}"#
+        let root = URL(fileURLWithPath: "/chrome")
+        #expect(Chrome.profiles(localState: Data(state.utf8), in: root) == [
+            Chrome.Profile(folder: root.appendingPathComponent("Profile 2"), name: "Work"),
+            Chrome.Profile(folder: root.appendingPathComponent("Default"), name: "Personal"),
+        ])
+        #expect(Chrome.profiles(localState: Data("{}".utf8), in: root).map(\.name) == ["Default"])
+    }
+
+    @Test func readsBookmarks() throws {
+        let json = """
+        {"roots": {
+          "bookmark_bar": {"type": "folder", "children": [
+            {"type": "url", "name": "GitHub", "url": "https://github.com/"},
+            {"type": "folder", "name": "Work", "children": [
+              {"type": "url", "name": "Linear", "url": "https://linear.app/"},
+              {"type": "url", "name": "Bookmarklet", "url": "javascript:alert(1)"}]}]},
+          "other": {"type": "folder", "children": [{"type": "url", "name": "Other", "url": "http://example.com/"}]},
+          "synced": {"type": "folder", "children": []}}}
+        """
+        #expect(try Chrome.bookmarks(json: Data(json.utf8)) == [
+            Bookmark(title: "GitHub", url: "https://github.com/"),
+            Bookmark(title: "Linear", url: "https://linear.app/"),
+            Bookmark(title: "Other", url: "http://example.com/"),
+        ])
+        #expect(throws: Chrome.Failure.self) { try Chrome.bookmarks(json: Data("[]".utf8)) }
+    }
+
+    @Test func readsHistory() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("History")
+        let when = Date(timeIntervalSince1970: 1_800_000_000)
+        try sqlite(file, """
+            CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER);
+            INSERT INTO urls VALUES (1, 'https://github.com/', 'GitHub', 7, \(chromeTime(when))),
+                                    (2, 'chrome://settings/', 'Settings', 3, \(chromeTime(when))),
+                                    (3, 'https://never.example/', '', 0, 0);
+            """)
+        let pages = try Chrome.history(from: file)
+        #expect(pages.count == 1)
+        #expect(pages[0].url == "https://github.com/" && pages[0].title == "GitHub" && pages[0].visits == 7)
+        #expect(abs(pages[0].lastVisit.timeIntervalSince(when)) < 0.001)
+        #expect(throws: Chrome.Failure.self) { try Chrome.history(from: dir.appendingPathComponent("missing")) }
+    }
+
+    /// What Chrome writes: "v10", then AES-128-CBC (IV of spaces) of the
+    /// value, with the host's SHA-256 before it in newer versions.
+    func encrypt(_ value: String, host: String?, password: String) -> Data {
+        let key = Chrome.encryptionKey(password: Data(password.utf8))!
+        var plain = Data(value.utf8)
+        if let host { plain = Chrome.sha256(host) + plain }
+        var out = Data(count: plain.count + kCCBlockSizeAES128)
+        var length = 0
+        let capacity = out.count
+        let iv = [UInt8](repeating: 0x20, count: 16)
+        _ = out.withUnsafeMutableBytes { o in
+            plain.withUnsafeBytes { i in
+                key.withUnsafeBytes { k in
+                    CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding),
+                            k.baseAddress, key.count, iv, i.baseAddress, plain.count, o.baseAddress, capacity, &length)
+                }
+            }
+        }
+        return Data("v10".utf8) + out.prefix(length)
+    }
+
+    @Test func readsAndDecryptsCookies() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("Cookies")
+        let later = Date(timeIntervalSince1970: 1_900_000_000)
+        let hex = { (d: Data) in d.map { String(format: "%02x", $0) }.joined() }
+        try sqlite(file, """
+            CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT,
+                                  expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER);
+            INSERT INTO cookies VALUES
+              ('.github.com', 'logged_in', '', X'\(hex(encrypt("yes", host: ".github.com", password: "secret")))', '/', \(chromeTime(later)), 1, 1),
+              ('example.com', 'old', '', X'\(hex(encrypt("before-hash", host: nil, password: "secret")))', '/app', \(chromeTime(later)), 0, 0),
+              ('plain.example', 'p', 'clear', X'', '/', \(chromeTime(later)), 0, 0),
+              ('session.example', 's', 'gone', X'', '/', 0, 0, 0);
+            """)
+        let (cookies, undecrypted) = try Chrome.cookies(from: file, password: Data("secret".utf8))
+        #expect(undecrypted == 0)
+        #expect(cookies.map(\.value) == ["yes", "before-hash", "clear"])
+        #expect(cookies[0].domain == ".github.com" && cookies[0].host == "github.com" && cookies[0].secure && cookies[0].httpOnly)
+        #expect(cookies[1].path == "/app" && !cookies[1].secure)
+        #expect(abs(cookies[0].expires.timeIntervalSince(later)) < 0.001)
+        #expect(try Chrome.hasEncryptedCookies(file))
+
+        let (withoutKey, missing) = try Chrome.cookies(from: file, password: nil)
+        #expect(withoutKey.map(\.value) == ["clear"] && missing == 2)
+        let (wrongKey, wrong) = try Chrome.cookies(from: file, password: Data("nope".utf8))
+        #expect(wrongKey.map(\.value) == ["clear"] && wrong == 2)
+    }
+}
+
+@Suite struct BookmarksHTMLTests {
+    @Test func parsesExports() {
+        let html = """
+        <!DOCTYPE NETSCAPE-Bookmark-file-1>
+        <DL><p>
+            <DT><H3 ADD_DATE="1">Bookmarks bar</H3>
+            <DL><p>
+                <DT><A HREF="https://github.com/" ADD_DATE="1" ICON="data:image/png;base64,AAAA">GitHub</A>
+                <DT><H3>Work</H3>
+                <DL><p>
+                    <DT><a href="https://example.com/?a=1&amp;b=2">Tom &amp; Jerry&#39;s &#x2605; <b>page</b></a>
+                    <DT><A HREF="javascript:alert(1)">Bookmarklet</A>
+                    <DT><A HREF='http://single.example/'>Single</A>
+                </DL><p>
+            </DL><p>
+        </DL><p>
+        """
+        #expect(BookmarksHTML.parse(html) == [
+            Bookmark(title: "GitHub", url: "https://github.com/"),
+            Bookmark(title: "Tom & Jerry's ★ page", url: "https://example.com/?a=1&b=2"),
+            Bookmark(title: "Single", url: "http://single.example/"),
+        ])
+        #expect(BookmarksHTML.decode("a &bogus; & b &#65;") == "a &bogus; & b A")
+    }
+
+    @Test func roundTrips() {
+        let bookmarks = [Bookmark(title: "A <b> & \"quoted\"", url: "https://example.com/?a=1&b=\"2\""),
+                         Bookmark(title: "", url: "https://untitled.example/")]
+        let html = BookmarksHTML.render(bookmarks)
+        #expect(html.hasPrefix("<!DOCTYPE NETSCAPE-Bookmark-file-1>"))
+        #expect(BookmarksHTML.parse(html) == [bookmarks[0], Bookmark(title: "https://untitled.example/", url: "https://untitled.example/")])
     }
 }

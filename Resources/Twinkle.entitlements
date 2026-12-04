@@ -15,12 +15,14 @@
 	<true/>
 	<key>com.apple.security.print</key>
 	<true/>
-	<!-- File › Import from Safari reads these (with Full Disk Access). -->
+	<!-- File › Import from Safari and Import from Chrome read these (with
+	     Full Disk Access). -->
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
 	<array>
 		<string>/Library/Safari/</string>
 		<string>/Library/Containers/com.apple.Safari/Data/Library/Cookies/</string>
 		<string>/Library/Cookies/</string>
+		<string>/Library/Application Support/Google/Chrome/</string>
 	</array>
 	<!-- Where an unsandboxed Twinkle kept its data, moved into the
 	     container at the first sandboxed launch (Migration.swift). -->

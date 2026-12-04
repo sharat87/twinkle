@@ -12,41 +12,20 @@ public enum Safari {
          home.appendingPathComponent("Library/Cookies/Cookies.binarycookies")]
     }
 
-    public enum Failure: Error, CustomStringConvertible {
-        case unreadable(String), format(String)
-        public var description: String {
-            switch self {
-            case .unreadable(let s): "can't read \(s)"
-            case .format(let s): s
-            }
-        }
-    }
+    public typealias Failure = ImportFailure
+    public typealias Cookie = BrowserCookie
 
     // MARK: History
 
     /// Every web page in Safari's history: visit count, last visit and the
     /// latest title. Read from a copy, since Safari keeps the database open.
     public static func history(from file: URL = historyFile) throws -> [HistoryEntry] {
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("twinkle-safari-\(UUID().uuidString)")
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: dir) }
-        let copy = dir.appendingPathComponent("History.db")
-        do {
-            try fm.copyItem(at: file, to: copy)
-        } catch {
-            throw Failure.unreadable(file.path)
+        try SQLiteCopy.read(file, name: "Safari's History.db") { db in
+            try readHistory(db)
         }
-        for suffix in ["-wal", "-shm"] {
-            try? fm.copyItem(at: URL(fileURLWithPath: file.path + suffix), to: URL(fileURLWithPath: copy.path + suffix))
-        }
+    }
 
-        var db: OpaquePointer?
-        guard sqlite3_open_v2(copy.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else {
-            sqlite3_close(db)
-            throw Failure.format("Safari's History.db won't open")
-        }
-        defer { sqlite3_close(db) }
+    private static func readHistory(_ db: OpaquePointer?) throws -> [HistoryEntry] {
         let sql = """
         SELECT i.url, i.visit_count, MAX(v.visit_time),
                (SELECT title FROM history_visits t WHERE t.history_item = i.id AND t.title != ''
@@ -101,19 +80,6 @@ public enum Safari {
     }
 
     // MARK: Cookies
-
-    public struct Cookie: Equatable, Sendable {
-        public var domain: String
-        public var name: String
-        public var path: String
-        public var value: String
-        public var expires: Date
-        public var secure: Bool
-        public var httpOnly: Bool
-
-        /// The host to look up a container for: without the leading dot.
-        public var host: String { domain.hasPrefix(".") ? String(domain.dropFirst()) : domain }
-    }
 
     /// Reads Cookies.binarycookies: a big-endian header listing pages, each
     /// page a little-endian list of cookie records with offsets to their
@@ -170,18 +136,4 @@ public enum Safari {
         }
         return cookies
     }
-}
-
-/// A bookmark: bookmarks.json is one flat list, searched by the address
-/// bar above plain history.
-public struct Bookmark: Codable, Equatable, Sendable {
-    public var title: String
-    public var url: String
-
-    public init(title: String, url: String) {
-        self.title = title
-        self.url = url
-    }
-
-    public static let file = "bookmarks.json"
 }

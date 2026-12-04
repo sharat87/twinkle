@@ -212,6 +212,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         SafariImporter.run()
     }
 
+    @objc func importFromChrome(_ sender: Any?) {
+        ChromeImporter.run()
+    }
+
+    @objc func importBookmarks(_ sender: Any?) {
+        BookmarkFiles.importFile()
+    }
+
+    @objc func exportBookmarks(_ sender: Any?) {
+        BookmarkFiles.exportFile()
+    }
+
     @objc func clearHistory(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "Clear all history?"

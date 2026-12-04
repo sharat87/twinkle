@@ -52,6 +52,7 @@ enum MainMenu {
             item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
             .separator(),
             item("Import from Safari…", #selector(AppDelegate.importFromSafari(_:)), "", target: app),
+            item("Import from Chrome…", #selector(AppDelegate.importFromChrome(_:)), "", target: app),
             .separator(),
             item("Share…", #selector(BrowserWindowController.sharePage(_:))),
             item("Show QR Code", #selector(BrowserWindowController.showQRCode(_:))),
@@ -101,6 +102,8 @@ enum MainMenu {
             .separator(),
             item("Bookmark This Page", #selector(BrowserWindowController.bookmarkPage(_:)), "d"),
             item("Edit Bookmarks…", #selector(AppDelegate.openBookmarks(_:)), target: app),
+            item("Import Bookmarks…", #selector(AppDelegate.importBookmarks(_:)), target: app),
+            item("Export Bookmarks…", #selector(AppDelegate.exportBookmarks(_:)), target: app),
             .separator(),
             item("Clear History…", #selector(AppDelegate.clearHistory(_:)), target: app),
         ]))

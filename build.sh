@@ -84,7 +84,7 @@ cp "$icon" "$stage/Contents/Resources/AppIcon.icns"
 if [[ -n "$unsafe" ]]; then
   # Its own identifier (Integrity.unsafeBundleID), and none of the
   # entitlements that reach outside its container: not the usual Twinkle's
-  # old data, nor Safari's. Only /tmp, for the profile.
+  # old data, nor Safari's or Chrome's. Only /tmp, for the profile.
   plist="$stage/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier dev.twinkle.Twinkle.unsafe" \
     -c "Set :CFBundleName Twinkle Unsafe" -c "Set :CFBundleDisplayName Twinkle Unsafe" "$plist"

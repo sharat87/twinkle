@@ -66,7 +66,7 @@ Everything lives in Twinkle's sandbox container, in `~/Library/Containers/dev.tw
 | `tab-history/` | Each open tab's back/forward list (with scroll positions and form contents), one file per tab named by its id in `session.json`, so tabs come back with their Back and Forward. |
 | `filters/custom.txt` | Your own filter rules. |
 | `filters/cache/` | Downloaded filter lists. |
-| `bookmarks.json` | Bookmarks (from Safari), searched by the address bar. |
+| `bookmarks.json` | Bookmarks (yours, and imported), searched by the address bar. |
 | `history.sqlite` | Pages visited (address, title, visits, last visit), kept `historyDays`. Not written for temporary containers. History › Clear History empties it. |
 | `site-icons/` | Site icons for the tab list, small PNGs per host and appearance. Not written for temporary containers. |
 
@@ -109,6 +109,14 @@ File › Import from Safari… copies Safari's history, bookmarks and cookies in
 - History is merged into `history.sqlite`: visits add up, pages older than `historyDays` are left out.
 - Bookmarks go into `bookmarks.json` (title, address, folder), which the address bar searches above history. There's no bookmarks bar; edit the file to change them.
 - Cookies go into the container their site always opens in, or no container. Expired ones are skipped.
+
+### Importing from Chrome
+
+File › Import from Chrome… does the same from a Chrome profile (it asks which, if there are several). macOS keeps Chrome's files behind Full Disk Access too. Chrome encrypts its cookies with a key in your login Keychain, so macOS asks whether Twinkle may use "Chrome Safe Storage": Allow is enough, and Deny imports everything but the cookies. Session cookies are left out, as they'd end when Twinkle quits.
+
+### Bookmarks files
+
+History › Import Bookmarks… reads the HTML bookmarks file every browser exports (folders are flattened), and History › Export Bookmarks… writes `bookmarks.json` out as one, for other browsers to import.
 
 Running it again only adds what's new.
 
