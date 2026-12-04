@@ -3,6 +3,11 @@ import WebKit
 /// Twinkle's own CSS for every page and frame: thin scrollbars, drawn in the
 /// element's text colour at 70% opacity on a transparent track.
 ///
+/// An empty textarea doesn't scroll sideways: zoomed in, WebKit lays its
+/// placeholder out as wide as the zoom (125% zoom, 125% of the box), which
+/// gives every empty textarea a horizontal scrollbar. Safari does it too.
+/// While the placeholder shows there's nothing else to scroll to.
+///
 /// It goes in as a WebKit user stylesheet, which the page can't see or
 /// remove and which a Content-Security-Policy doesn't block. WebKit only has
 /// these as private API; if it's ever gone, pages keep their own scrollbars.
@@ -12,6 +17,9 @@ enum PageStyle {
     * {
       scrollbar-width: thin !important;
       scrollbar-color: color-mix(in srgb, currentColor 70%, transparent) transparent !important;
+    }
+    textarea:placeholder-shown {
+      overflow-x: hidden !important;
     }
     """
 
