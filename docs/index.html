@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twinkle — a minimal web browser for macOS</title>
+<meta name="description" content="A minimal, keyboard-first web browser for macOS, built on the system's WebKit. Containers, hints, MRU tabs, ad blocking. Meant to be finished.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Twinkle">
+<meta property="og:description" content="A minimal web browser for macOS, built on the system's WebKit. Meant to be finished.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://sharat87.github.io/twinkle/screenshot-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<style>
+  :root {
+    --bg: #fbf6ee;
+    --surface: #fffdf9;
+    --text: #2a1f17;
+    --muted: #7a6a5c;
+    --line: #eadfcf;
+    --accent: #e8601c;
+    --accent-text: #c4500f;
+    --kbd-bg: #f3eadc;
+    --mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17120e;
+      --surface: #201913;
+      --text: #f2e9de;
+      --muted: #a8988a;
+      --line: #342a21;
+      --accent: #f07a3a;
+      --accent-text: #f59a62;
+      --kbd-bg: #2b221a;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.6 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-text); text-underline-offset: 0.15em; }
+  a:hover { text-decoration-thickness: 2px; }
+  code, kbd { font-family: var(--mono); font-size: 0.86em; }
+  kbd {
+    background: var(--kbd-bg);
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 0.05em 0.4em;
+    white-space: nowrap;
+  }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  .narrow { max-width: 720px; }
+
+  /* Hero */
+  header { text-align: center; padding: 88px 0 40px; }
+  header img.icon { width: 96px; height: 96px; display: block; margin: 0 auto 20px; }
+  h1 { font-size: 56px; line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 16px; font-weight: 700; }
+  .lede { font-size: 21px; color: var(--muted); max-width: 34em; margin: 0 auto; }
+  .lede strong { color: var(--text); font-weight: 600; }
+  .actions { margin-top: 32px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .button {
+    display: inline-block;
+    padding: 12px 22px;
+    border-radius: 10px;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid var(--line);
+    color: var(--text);
+    background: var(--surface);
+  }
+  .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .button:hover { text-decoration: none; filter: brightness(1.05); }
+  .note { margin-top: 14px; font-size: 14px; color: var(--muted); }
+
+  .shot { margin: 32px auto 0; }
+  .shot img { width: 100%; height: auto; display: block; }
+
+  /* Sections */
+  section { padding: 56px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 30px; letter-spacing: -0.02em; margin: 0 0 8px; line-height: 1.2; }
+  .sub { color: var(--muted); margin: 0 0 32px; }
+
+  .groups { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .group {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 24px 26px;
+  }
+  .group h3 { margin: 0 0 12px; font-size: 19px; display: flex; align-items: center; gap: 10px; }
+  .group h3::before {
+    content: "";
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+  }
+  .group ul { margin: 0; padding-left: 1.1em; }
+  .group li { margin: 6px 0; }
+  .group li::marker { color: var(--muted); }
+
+  .wont { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 32px; }
+  .wont li { padding: 10px 0 10px 28px; position: relative; border-bottom: 1px solid var(--line); }
+  .wont li::before {
+    content: "×";
+    position: absolute; left: 4px; top: 9px;
+    color: var(--accent); font-weight: 700;
+  }
+  .wont strong { font-weight: 600; }
+
+  .install pre {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+    overflow-x: auto;
+    font: 14px/1.6 var(--mono);
+    margin: 16px 0;
+  }
+
+  footer { border-top: 1px solid var(--line); padding: 32px 0 56px; color: var(--muted); font-size: 15px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  @media (max-width: 720px) {
+    body { font-size: 16px; }
+    .wrap { padding: 0 16px; }
+    header { padding: 56px 0 24px; }
+    header img.icon { width: 76px; height: 76px; }
+    h1 { font-size: 42px; }
+    .lede { font-size: 18px; }
+    section { padding: 44px 0; }
+    h2 { font-size: 25px; }
+    .groups, .wont { grid-template-columns: 1fr; }
+    .group { padding: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <img class="icon" src="icon.png" alt="">
+  <h1>Twinkle</h1>
+  <p class="lede">A minimal web browser for macOS, built on the system's WebKit. <strong>Meant to be finished</strong>: a small set of features that stay put, not a growing list.</p>
+  <div class="actions">
+    <a class="button primary" href="#install">Get Twinkle</a>
+    <a class="button" href="https://github.com/sharat87/twinkle">Source on GitHub</a>
+  </div>
+  <p class="note">Free and open source. macOS 14 or later.</p>
+
+  <picture class="shot">
+    <source media="(prefers-color-scheme: dark)" srcset="screenshot-dark.png">
+    <img src="screenshot-light.png" width="1392" height="931" alt="Twinkle showing Apple's WKWebView documentation in a Work container, with the tab list on the right">
+  </picture>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2>What's in it</h2>
+    <p class="sub">Not much, on purpose. Each of these earns its place.</p>
+    <div class="groups">
+      <div class="group">
+        <h3>Private by default</h3>
+        <ul>
+          <li>Containers with their own cookie jars, like Firefox's. Sites can be pinned to one.</li>
+          <li>Sign-in links from other apps (<code>aws login</code> and friends) ask which container to open in.</li>
+          <li>Ad and tracker blocking, with EasyList and your own rules.</li>
+          <li>Camera, mic, screen capture and passkeys are refused, without a prompt.</li>
+          <li>Runs in the App Sandbox, so other apps can't read its cookies or history.</li>
+          <li>HTTPS first; plain HTTP only if that fails.</li>
+        </ul>
+      </div>
+      <div class="group">
+        <h3>Keyboard first</h3>
+        <ul>
+          <li>Hints mode: <kbd>⌘I</kbd> labels every link, type to follow.</li>
+          <li><kbd>⌃Tab</kbd> switches to recently used tabs, like iTerm2 and Sublime Text.</li>
+          <li>The address bar matches history and open tabs fuzzily: <code>ghpul</code> finds your pull requests.</li>
+          <li>Every command is in the menu bar, so <kbd>⌘?</kbd>, Alfred or Raycast find it, and System Settings can rebind it.</li>
+        </ul>
+      </div>
+      <div class="group">
+        <h3>Out of your way</h3>
+        <ul>
+          <li>Tabs down the right side, with room for their titles.</li>
+          <li>No toolbar buttons. The address bar, the response status (<code>200 OK</code>), and the page.</li>
+          <li>The address bar is in a monospace font, so look-alike letters stand out.</li>
+          <li>Settings and bookmarks are JSON files, reloaded when you switch back.</li>
+        </ul>
+      </div>
+      <div class="group">
+        <h3>Light and fast</h3>
+        <ul>
+          <li>The system's WebKit, not a bundled Chromium.</li>
+          <li>Idle tabs unload after a while, so a hundred open tabs stay cheap.</li>
+          <li>Address suggestions in about 2&nbsp;ms a keystroke, across 50,000 pages.</li>
+          <li>AppleScript for your scripts, agents and launchers, kept away from containers you haven't opened to it.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap narrow">
+    <h2>What it won't do</h2>
+    <p class="sub">The list that keeps Twinkle small. It isn't waiting to be filled in.</p>
+    <ul class="wont">
+      <li><strong>No preferences window.</strong> Edit <code>settings.json</code>.</li>
+      <li><strong>No toolbar or command palette.</strong> The menu bar is the palette.</li>
+      <li><strong>No extensions.</strong> Blocking is built in.</li>
+      <li><strong>No devtools.</strong> Use another browser for that.</li>
+      <li><strong>No accounts or sync.</strong> Your data stays on your Mac.</li>
+      <li><strong>No permission prompts.</strong> The answer is always no.</li>
+      <li><strong>No AI sidebar.</strong> No MCP either; there's AppleScript.</li>
+      <li><strong>No roadmap.</strong> It's meant to be finished.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="install" class="install">
+  <div class="wrap narrow">
+    <h2>Get Twinkle</h2>
+    <p>A signed download is on its way. Until then, build it from source. It needs macOS 14 or later and Swift 6; the Command Line Tools are enough, no Xcode.</p>
+<pre><code>git clone https://github.com/sharat87/twinkle
+cd twinkle
+scripts/make-signing-identity.sh   # once per Mac
+./build.sh release run</code></pre>
+    <p>Twinkle is signed with an identity of your own so it can run in the App Sandbox. The <a href="https://github.com/sharat87/twinkle#build-and-run">README</a> explains why, and covers everything else: containers, the address bar, AppleScript, keys.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Twinkle is MIT licensed.</span>
+    <span>Made by <a href="https://github.com/sharat87">Shrikant Sharat Kandula</a>.</span>
+  </div>
+</footer>
+
+</body>
+</html>
