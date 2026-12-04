@@ -77,6 +77,33 @@ import Testing
         #expect(!Address.isSignIn(URL(string: address)!))
     }
 
+    @Test func notSecure() {
+        let insecure = { (s: String) in Address.isNotSecure(URL(string: s)!) }
+        #expect(insecure("http://example.com/"))
+        #expect(insecure("HTTP://example.com/"))
+        #expect(insecure("http://192.168.1.1/"))
+        #expect(insecure("http://printer.local/"))
+        #expect(!insecure("https://example.com/"))
+        #expect(!insecure("http://localhost:8080/"))
+        #expect(!insecure("http://app.localhost/"))
+        #expect(!insecure("http://127.0.0.1/"))
+        #expect(!insecure("http://[::1]:3000/"))
+        #expect(!insecure("about:blank"))
+        #expect(!insecure("file:///tmp/a.html"))
+    }
+
+    @Test func mayOpenFromPage() {
+        let may = { (s: String) in Address.mayOpenFromPage(URL(string: s)!) }
+        #expect(may("https://example.com/"))
+        #expect(may("data:image/png;base64,iVBORw0KGgo="))
+        #expect(may("data:IMAGE/jpeg,abc"))
+        #expect(!may("data:text/html,<h1>hi"))
+        #expect(!may("data:text/html;base64,PGgxPg=="))
+        #expect(!may("data:,hello"))
+        #expect(!may("data:image/svg+xml,<svg/>"))
+        #expect(!may("DATA:application/xhtml+xml,x"))
+    }
+
     @Test func httpsUpgrade() {
         let up = { (s: String) in Address.httpsUpgrade(URL(string: s)!)?.absoluteString }
         #expect(up("http://example.com/a?b=1#c") == "https://example.com/a?b=1#c")

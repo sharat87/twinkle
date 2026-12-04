@@ -157,9 +157,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// An `http:` page being tried over HTTPS first: where it was going,
     /// and the `https:` address tried instead.
     private var upgrade: (from: URL, to: URL)?
-    /// Hosts whose HTTPS failed (or sent us back to HTTP) since launch,
-    /// so they load over HTTP without trying again.
+    /// Hosts you chose to load over HTTP from the warning page since
+    /// launch, so they load over HTTP without trying HTTPS again.
     private static var httpOnlyHosts: Set<String> = []
+    /// The `http:` address the warning page offers to load, when the page
+    /// on screen is that warning.
+    private var insecureURL: URL?
 
     private(set) var webView: WKWebView?
     /// Where the tab will go once its web view exists.
@@ -265,7 +268,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     var progress: Double { webView?.estimatedProgress ?? 0 }
     var isBlank: Bool { url == nil }
     var isUnloaded: Bool { webView == nil && !isBlank }
-    var isHTTPS: Bool { !asksContainer && url?.scheme?.lowercased() == "https" }
+    var isHTTPS: Bool { !asksContainer && !showingErrorPage && url?.scheme?.lowercased() == "https" }
+    /// The page came over plain HTTP, from somewhere other than this Mac.
+    var isNotSecure: Bool { !asksContainer && !showingErrorPage && url.map(Address.isNotSecure) == true }
     var hasMixedContent: Bool {
         isHTTPS && !hasTLSError && !showingErrorPage
             && (webView.map { $0.url != nil && !$0.hasOnlySecureContent && !$0.isLoading } ?? false)
@@ -456,10 +461,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         let webView = TwinkleWebView(frame: .zero, configuration: config)
         let handlerName = "twinkleContextMenu_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
         let controller = config.userContentController
-        controller.add(ContextMenuHandler(webView: webView), name: handlerName)
+        controller.add(ContextMenuHandler(webView: webView), contentWorld: .defaultClient, name: handlerName)
         controller.addUserScript(WKUserScript(
             source: """
                 window.addEventListener("contextmenu", function (event) {
+                    if (!event.isTrusted) { return; }
                     var text = "";
                     var el = (event.composedPath && event.composedPath()[0]) || event.target;
                     var isField = el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
@@ -479,7 +485,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                 }, true);
                 """,
             injectionTime: .atDocumentStart,
-            forMainFrameOnly: false
+            forMainFrameOnly: false,
+            // Twinkle's own script world: the page can't see the handler,
+            // or change what getSelection() and the like tell it.
+            in: .defaultClient
         ))
         webView.onOpenInNewTab = { [weak self] url in
             guard let self else { return }
@@ -557,12 +566,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             return
         }
 
-        // mailto:, zoommtg:, etc. go to the app that handles them: straight
-        // away for a link you click, after asking when the page goes there
-        // itself (Slack does after sign-in, maybe in the wrong container).
-        // Sites often do that from a hidden iframe, so that counts when the
-        // page itself made the iframe go there; an ad's frame sending
-        // itself to an app doesn't.
+        // mailto:, zoommtg:, etc. go to the app that handles them, after
+        // asking, as Safari does: a page's script can "click" a link as
+        // well as you can (and Slack goes there itself after sign-in, maybe
+        // in the wrong container). Sites often do that from a hidden
+        // iframe, so that counts when the page itself made the iframe go
+        // there; an ad's frame sending itself to an app doesn't.
         let scheme = url.scheme?.lowercased() ?? ""
         if scheme == ErrorPage.openAnywayScheme {
             decisionHandler(.cancel)
@@ -576,10 +585,21 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             return
         }
+        if scheme == ErrorPage.loadHTTPScheme {
+            decisionHandler(.cancel)
+            // Only from the warning page's own button, not from a page.
+            if showingErrorPage, let http = insecureURL, let host = http.host()?.lowercased(),
+               action.navigationType == .formSubmitted,
+               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
+                Self.httpOnlyHosts.insert(host)
+                touched = false
+                webView.load(URLRequest(url: http))
+            }
+            return
+        }
         if !Self.webSchemes.contains(scheme) {
-            if action.navigationType == .linkActivated {
-                NSWorkspace.shared.open(url)
-            } else if action.targetFrame?.isMainFrame != false || action.sourceFrame.isMainFrame {
+            if action.navigationType == .linkActivated
+                || action.targetFrame?.isMainFrame != false || action.sourceFrame.isMainFrame {
                 askToOpen(url, from: action.sourceFrame.securityOrigin.host)
             }
             decisionHandler(.cancel)
@@ -589,19 +609,34 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // ⌘-click and middle-click open a tab in the same container.
         let middleClick = action.buttonNumber == 2 || action.buttonNumber == 4
         if action.navigationType == .linkActivated, action.modifierFlags.contains(.command) || middleClick {
-            host?.tab(self, open: url, inBackground: !action.modifierFlags.contains(.shift))
+            if Address.mayOpenFromPage(url) {
+                host?.tab(self, open: url, inBackground: !action.modifierFlags.contains(.shift))
+            }
             decisionHandler(.cancel)
             return
         }
 
         if action.targetFrame?.isMainFrame == true {
             if action.navigationType == .backForward { externalURL = nil }
+            if let upgrade, scheme == "http", url.host()?.lowercased() == upgrade.to.host()?.lowercased() {
+                // The HTTPS site sent us back to HTTP: say so rather than go.
+                decisionHandler(.cancel)
+                self.upgrade = nil
+                warnNoHTTPS(http: url, tried: upgrade.to, in: webView,
+                            reason: "\(upgrade.to.host() ?? "The site") sent Twinkle back to its HTTP address.")
+                return
+            }
             let clean = withoutTrackingParameters(url, action: action)
             let url = clean ?? url
             if let assigned = assignedElsewhere(url, action: action) {
                 host?.tab(self, open: url, inAssigned: assigned)
                 decisionHandler(.cancel)
                 return
+            }
+            if action.navigationType == .reload, showingErrorPage, let http = insecureURL,
+               scheme == "https", url.host()?.lowercased() == http.host()?.lowercased() {
+                // Reload on the HTTPS warning: HTTPS again, warning again if it fails.
+                upgrade = (http, url)
             }
             if let https = httpsFirst(url, action: action) {
                 decisionHandler(.cancel)
@@ -683,17 +718,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The `https:` address to load instead of an `http:` page, like
     /// Chrome's HTTPS-First mode: links, typed addresses and redirects, but
     /// not form posts, reloads or back/forward, which load as they are. If
-    /// HTTPS fails, or the site sends us back to `http:`, the page loads
-    /// over HTTP and its host isn't tried again until the next launch.
+    /// HTTPS fails, or the site sends us back to `http:`, a warning page
+    /// says so, with a button to load it over HTTP; after that its host
+    /// isn't tried over HTTPS again until the next launch.
     private func httpsFirst(_ url: URL, action: WKNavigationAction) -> URL? {
         guard url.scheme?.lowercased() == "http", let host = url.host()?.lowercased() else {
             if url.scheme?.lowercased() != "https" { upgrade = nil }
-            return nil
-        }
-        if let upgrade, upgrade.to.host()?.lowercased() == host {
-            // The HTTPS site redirected to HTTP: it wants HTTP.
-            Self.httpOnlyHosts.insert(host)
-            self.upgrade = nil
             return nil
         }
         guard !Self.httpOnlyHosts.contains(host),
@@ -712,8 +742,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         NSURLErrorTimedOut,
     ])
 
-    /// After a failed HTTPS try, loads the `http:` address it stood in for.
-    private func fallBackToHTTP(after error: NSError, in webView: WKWebView) -> Bool {
+    /// After a failed HTTPS try, warns instead of loading the `http:`
+    /// address it stood in for: someone on the network can make HTTPS fail
+    /// on purpose, to see or change the page.
+    private func warnAfterFailedUpgrade(_ error: NSError, in webView: WKWebView) -> Bool {
         guard let upgrade else { return false }
         self.upgrade = nil
         let failing = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
@@ -721,10 +753,18 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
               failing == nil || failing?.host()?.lowercased() == host,
               Self.isTLSError(error) || (error.domain == NSURLErrorDomain && Self.noHTTPSCodes.contains(error.code))
         else { return false }
-        Self.httpOnlyHosts.insert(host)
-        clearTLSError()
-        webView.load(URLRequest(url: upgrade.from))
+        warnNoHTTPS(http: upgrade.from, tried: upgrade.to, in: webView, reason: error.localizedDescription)
         return true
+    }
+
+    /// The warning page for an `http:` address whose HTTPS didn't work, at
+    /// the `https:` address tried (so Reload tries HTTPS again).
+    private func warnNoHTTPS(http: URL, tried: URL, in webView: WKWebView, reason: String) {
+        clearTLSError()
+        errorPageLoading = true
+        blockedURL = nil
+        insecureURL = http
+        webView.loadHTMLString(ErrorPage.noHTTPS(http: http, reason: reason), baseURL: tried)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
@@ -784,7 +824,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // The error page commits at the failed address: not a visit.
         showingErrorPage = errorPageLoading
         errorPageLoading = false
-        if !showingErrorPage { blockedURL = nil }
+        if !showingErrorPage {
+            blockedURL = nil
+            insecureURL = nil
+        }
         if webView.url?.host()?.lowercased() != letThroughHost { letThroughHost = nil }
         if showingErrorPage {
             statusCode = nil
@@ -823,7 +866,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         let e = error as NSError
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
-        if fallBackToHTTP(after: e, in: webView) { return }
+        if warnAfterFailedUpgrade(e, in: webView) { return }
         showError(error, in: webView)
     }
 
@@ -874,6 +917,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         let failing = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url
         errorPageLoading = true
         blockedURL = ErrorPage.isBlocked(e) ? failing : nil
+        insecureURL = nil
         webView.loadHTMLString(ErrorPage.html(error: e, url: failing), baseURL: failing)
     }
 
@@ -900,9 +944,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // WebKit blocks web-initiated top-level navigations to data: URLs
         // (such as "Open Image in New Window" on an inline data: image) with
         // "Frame load interrupted", leaving a popup tab blank. Loading it as
-        // a browser-initiated navigation in a new tab works.
+        // a browser-initiated navigation in a new tab works; only for
+        // images, though, as WebKit has its reasons for the rest.
         if let url = action.request.url, url.scheme?.lowercased() == "data" {
-            host?.tab(self, open: url, inBackground: false)
+            if Address.mayOpenFromPage(url) { host?.tab(self, open: url, inBackground: false) }
             return nil
         }
         return host?.tab(self, popupWith: configuration)
@@ -1111,6 +1156,8 @@ enum UserAgent {
 enum ErrorPage {
     /// Where the blocked page's Open Once button goes; the tab acts on it.
     static let openAnywayScheme = "twinkle-open-once"
+    /// Where the HTTPS warning's Load over HTTP button goes.
+    static let loadHTTPScheme = "twinkle-load-http"
 
     static func isBlocked(_ error: NSError) -> Bool {
         error.domain == "WebKitErrorDomain" && error.code == 104
@@ -1123,7 +1170,20 @@ enum ErrorPage {
             ? "This address is on one of your filter lists. Tools › Turn Off Ad Blocking for This Site always lets it through."
             : error.localizedDescription
         let button = blocked && url != nil ? "<form action=\"\(openAnywayScheme):\"><button>Open Once</button></form>" : ""
-        return """
+        return page(heading: heading, detail: detail, url: url, button: button)
+    }
+
+    /// An `http:` page whose HTTPS didn't work, as Chrome's HTTPS-First mode
+    /// warns.
+    static func noHTTPS(http: URL, reason: String) -> String {
+        let host = http.host(percentEncoded: false) ?? "This site"
+        return page(heading: "\(host) doesn't support a secure connection",
+                    detail: "Over HTTP, anyone on the network can see and change this page, and what you send it. \(reason)",
+                    url: http, button: "<form action=\"\(loadHTTPScheme):\"><button>Load over HTTP</button></form>")
+    }
+
+    private static func page(heading: String, detail: String, url: URL?, button: String) -> String {
+        """
         <!doctype html><meta charset="utf-8"><title>\(escape(heading))</title>
         <style>
         :root { color-scheme: light dark; }

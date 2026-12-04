@@ -4,7 +4,7 @@ A minimal web browser for macOS, built on the system's WebKit. It's meant to be 
 
 - Built on system WebKit. Not Chromium.
 - Light and fast.
-- HTTPS first. If that fails, only then HTTP.
+- HTTPS first. If that fails, a warning with a button to load it over HTTP, as in Chrome. Plain HTTP pages say "Not Secure".
 - Containers with distinct cookiejars, like Firefox.
 - Sign-in links from other apps (`aws login` and the like) ask which container to open in. Reopening a link in another container starts from its original address, not where it redirected.
 - MRU tab switching like Firefox, SublimeText, iTerm2 etc.

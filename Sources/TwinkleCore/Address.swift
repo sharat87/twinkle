@@ -248,6 +248,31 @@ public enum Address {
         return parts.url
     }
 
+    /// Whether a page is fetched in the clear and should say so: `http:`
+    /// addresses, except this machine itself (localhost and
+    /// loopback addresses, which never leave it).
+    public static func isNotSecure(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "http" else { return false }
+        let host = (url.host() ?? "").lowercased()
+        let loopback = host == "localhost" || host.hasSuffix(".localhost") || host.hasPrefix("127.")
+            || host == "[::1]" || host == "::1"
+        return !loopback
+    }
+
+    /// Whether a page may open `url` in a new tab itself (⌘-click,
+    /// target=_blank, Open Frame in New Tab). Not `data:` documents: WebKit
+    /// keeps pages from going to those, as they're a way to show a fake
+    /// sign-in page under an address that names no site. `data:` images
+    /// (Open Image in New Window) are fine, but not SVG, which can hold a
+    /// whole page.
+    public static func mayOpenFromPage(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "data" else { return true }
+        let type = url.absoluteString.dropFirst("data:".count)
+            .prefix { $0 != ";" && $0 != "," }
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        return type.hasPrefix("image/") && !type.hasPrefix("image/svg")
+    }
+
     /// Hosts that usually don't speak HTTPS: local machines and the LAN.
     static func isLocal(_ host: String) -> Bool {
         if host == "localhost" || host.hasPrefix("[") || isIPv4(host) { return true }

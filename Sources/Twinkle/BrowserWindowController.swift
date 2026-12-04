@@ -49,6 +49,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private let statusCancel = NSButton()
     let addressField = NSTextField()
     private let securityIcon = NSImageView()
+    /// "Not Secure", before the address of a page that came over plain HTTP.
+    private let notSecureLabel = NSTextField(labelWithString: "Not Secure")
     private let badge = NSTextField(labelWithString: "")
     private let badgeBox = NSView()
     private let statusBadge = NSTextField(labelWithString: "")
@@ -276,6 +278,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             securityIcon.heightAnchor.constraint(equalToConstant: 16),
         ])
 
+        notSecureLabel.font = .systemFont(ofSize: UI.textSize - 2, weight: .medium)
+        notSecureLabel.textColor = .systemRed
+        notSecureLabel.toolTip = "Sent over plain HTTP: anyone on the network can see and change this page."
+        notSecureLabel.isHidden = true
+
         // The response status, like `200 OK`, at the row's right end.
         statusBadge.font = NSFont(name: "Monaco", size: UI.textSize - 4) ?? .monospacedSystemFont(ofSize: UI.textSize - 4, weight: .regular)
         statusBadge.translatesAutoresizingMaskIntoConstraints = false
@@ -290,13 +297,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         ])
         statusBadgeBox.isHidden = true
 
-        for v in [badgeBox, securityIcon, addressField, statusBadgeBox] { addressRow.addArrangedSubview(v) }
+        for v in [badgeBox, securityIcon, notSecureLabel, addressField, statusBadgeBox] { addressRow.addArrangedSubview(v) }
         statusBadgeBox.heightAnchor.constraint(equalTo: addressField.heightAnchor).isActive = true
         addressRow.orientation = .horizontal
         addressRow.spacing = 8
         addressRow.alignment = .centerY
         addressRow.detachesHiddenViews = true
-        for v in [badgeBox, securityIcon, statusBadgeBox] {
+        for v in [badgeBox, securityIcon, notSecureLabel, statusBadgeBox] {
             v.setContentHuggingPriority(.required, for: .horizontal)
             v.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -521,6 +528,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     private func updateSecurityIndicator(for tab: Tab) {
+        notSecureLabel.isHidden = !tab.isNotSecure
         if tab.hasTLSError {
             securityIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",
                                          accessibilityDescription: "TLS certificate error")
@@ -606,6 +614,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     func tab(_ tab: Tab, open url: URL, inBackground: Bool) {
+        // Whatever the page offers: a link, a frame, a hint.
+        guard Address.mayOpenFromPage(url) else { return }
         let at = (index(of: tab) ?? tabs.count - 1) + 1
         openTab(url: url, container: tab.containerID, at: at, select: !inBackground)
     }
