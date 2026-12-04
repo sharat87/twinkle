@@ -64,9 +64,10 @@
 
   /* Hero */
   header { text-align: center; padding: 88px 0 40px; }
-  header img.icon { width: 96px; height: 96px; display: block; margin: 0 auto 20px; }
+  /* The full macOS icon, margins and shadow included: the squircle is 80% of it. */
+  header img.icon { width: 120px; height: 120px; display: block; margin: -12px auto 8px; }
   h1 { font-size: 56px; line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 16px; font-weight: 700; }
-  .lede { font-size: 21px; color: var(--muted); max-width: 34em; margin: 0 auto; }
+  .lede { font-size: 21px; color: var(--muted); max-width: 30em; margin: 0 auto; }
   .lede strong { color: var(--text); font-weight: 600; }
   .actions { margin-top: 32px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .button {
@@ -191,7 +192,7 @@
     body { font-size: 16px; }
     .wrap { padding: 0 16px; }
     header { padding: 56px 0 24px; }
-    header img.icon { width: 76px; height: 76px; }
+    header img.icon { width: 96px; height: 96px; margin: -10px auto 6px; }
     h1 { font-size: 42px; }
     .lede { font-size: 18px; }
     section { padding: 44px 0; }
@@ -204,7 +205,7 @@
 <body>
 
 <header class="wrap">
-  <img class="icon" src="icon.png" alt="">
+  <img class="icon" src="app-icon.png" alt="">
   <h1>Twinkle</h1>
   <p class="lede">A minimal web browser for macOS, built on the system's WebKit. <strong>Meant to be finished</strong>: a small set of features that stay put, not a growing list.</p>
   <div class="actions">
