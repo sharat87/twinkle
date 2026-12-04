@@ -78,7 +78,7 @@ enum MainMenu {
 
         main.addItem(submenu("View", [
             item("Reload Page", #selector(BrowserWindowController.reloadPage(_:)), "r"),
-            item("Reload from Origin", #selector(BrowserWindowController.reloadFromOrigin(_:)), "r", [.command, .option]),
+            item("Reload from Origin", #selector(BrowserWindowController.reloadFromOrigin(_:)), "r", [.command, .shift]),
             item("Stop", #selector(BrowserWindowController.stopLoading(_:)), "."),
             .separator(),
             item("Zoom In", #selector(BrowserWindowController.zoomIn(_:)), "+"),
