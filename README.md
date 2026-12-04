@@ -17,7 +17,6 @@ A minimal web browser for macOS, built on the system's WebKit. It's meant to be 
 - Permissions always denied. Camera, mic, screen capture etc. This may change later, but not present today.
 - Passkeys and security keys always rejected, both setting up and signing in, with no prompt.
 - Tabs on the right side.
-- No devtools. If you need, use another browser for that.
 - No MCP. There's AppleScript support, which your agent can use.
 - Idle tabs unload to keep a low footprint.
 - Shows response status code, like `200 OK` next to address bar.
@@ -186,7 +185,7 @@ File › Show QR Code shows the page's address as a QR code, to open it on a pho
 Drag a tab between windows to move it without reloading the page. Drag it within a tab list to reorder it. Drag the blank space in the tab list (above, around or below the tabs) to move the window.
 Window › Move Tab to New Window and Window › Move Tab to Window do the same moves from the menu.
 
-⌘-click or middle-click a link to open it in a background tab in the same container; add ⇧ to switch to it. Middle-click a tab to close it. Right-click a tab to reopen it in another container (or a new temporary one), or to unload it now. Right-click a page › Inspect Element opens Safari's Web Inspector.
+⌘-click or middle-click a link to open it in a background tab in the same container; add ⇧ to switch to it. Middle-click a tab to close it. Right-click a tab to reopen it in another container (or a new temporary one), or to unload it now.
 
 ## Code
 
