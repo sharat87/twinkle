@@ -406,6 +406,13 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView = nil
     }
 
+    private static func enableDeveloperExtras(_ preferences: WKPreferences) {
+        let selector = NSSelectorFromString("_setDeveloperExtrasEnabled:")
+        guard let method = class_getInstanceMethod(type(of: preferences), selector) else { return }
+        typealias Set = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Set.self)(preferences, selector, true)
+    }
+
     private func makeWebView(configuration given: WKWebViewConfiguration?) -> WKWebView {
         let config: WKWebViewConfiguration
         if let given {
@@ -421,6 +428,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             let settings = AppState.shared.settings
             config.preferences.setMonospaceFont(settings.monospaceFont, size: settings.monospaceFontSize)
         }
+        Self.enableDeveloperExtras(config.preferences)
         Blocker.shared.register(config.userContentController)
         JSONViewer.install(config.userContentController)
         PageStyle.install(config.userContentController)
@@ -462,7 +470,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
-        // Right-click › Inspect Element opens Safari's Web Inspector.
+        // Safari's Develop menu can attach Web Inspector to the page, and
+        // right-click › Inspect Element opens it in Twinkle. The menu item
+        // needs WebKit's developer extras, which are only private API; if
+        // that's ever gone, Safari's Develop menu still works.
         webView.isInspectable = true
 
         let changed: (WKWebView) -> Void = { [weak self] _ in
