@@ -46,13 +46,14 @@ public struct ContentRule: Encodable, Equatable, Sendable {
 ///
 /// Covered: network rules (`||host^`, `|`, `*`, `^`), `@@` exceptions,
 /// `$third-party`, `$domain=`, resource types, `$match-case`,
-/// `@@…$document`, and element hiding (`##`, `domain##`).
+/// `@@…$document`, element hiding (`##`, `domain##`), and exceptions to
+/// generic element hiding (`domain#@#`, `#@#`).
 /// Skipped, and counted in `skipped`: regex rules, scriptlets, procedural
 /// cosmetic filters (`:has-text` and friends), and options WebKit can't
 /// express (`$redirect`, `$csp`, `$removeparam`, …).
 public enum FilterConverter {
     /// Bump when the output changes, so compiled lists are rebuilt.
-    public static let version = 2
+    public static let version = 3
     /// WebKit refuses lists longer than this.
     public static let maxRules = 150_000
     /// Selectors per css-display-none rule. One bad selector can void the
@@ -71,6 +72,10 @@ public enum FilterConverter {
         var genericHide: [String] = []
         var domainHide: [String: [String]] = [:]
         var domainHideOrder: [String] = []
+        // `site.com#@#.banner`: sites a generic selector leaves alone, and
+        // `#@#.banner`: selectors no rule hides anywhere.
+        var hideExceptions: [String: Set<String>] = [:]
+        var neverHidden: Set<String> = []
         var skipped = 0
 
         text.enumerateLines { raw, _ in
@@ -87,7 +92,20 @@ public enum FilterConverter {
                 return
             }
 
-            // Cosmetic exceptions and extended cosmetic syntaxes.
+            if let marker = line.range(of: "#@#") {
+                let spec = String(line[..<marker.lowerBound])
+                let selector = String(line[marker.upperBound...]).trimmingCharacters(in: .whitespaces)
+                guard isPlainSelector(selector) else { skipped += 1; return }
+                if spec.isEmpty {
+                    neverHidden.insert(selector)
+                } else if let sites = domains(spec, separator: ",").ifDomain {
+                    hideExceptions[selector, default: []].formUnion(sites)
+                } else {
+                    skipped += 1
+                }
+                return
+            }
+            // Extended cosmetic syntaxes.
             if ["#@#", "#?#", "#$#", "#%#", "#@?#", "#@$#", "$$", "#^#"].contains(where: line.contains) {
                 skipped += 1
                 return
@@ -129,13 +147,32 @@ public enum FilterConverter {
             if exception { exceptions += rules } else { blocks += rules }
         }
 
+        // A generic selector with exceptions goes in a rule of its own kind,
+        // grouped with others excepted on the same sites, that skips those
+        // sites. Exceptions to site-specific hiding aren't applied.
+        var everywhere: [String] = []
+        var excepted: [String: [String]] = [:]
+        var exceptedOrder: [String] = []
+        for selector in genericHide where !neverHidden.contains(selector) {
+            guard let sites = hideExceptions[selector] else { everywhere.append(selector); continue }
+            let key = sites.sorted().joined(separator: ",")
+            if excepted[key] == nil { exceptedOrder.append(key) }
+            excepted[key, default: []].append(selector)
+        }
         var cosmetic: [ContentRule] = []
-        for chunk in chunks(genericHide) {
+        for chunk in chunks(everywhere) {
             cosmetic.append(ContentRule(trigger: .init(urlFilter: ".*"), action: .hide(chunk)))
+        }
+        for key in exceptedOrder {
+            for chunk in chunks(excepted[key] ?? []) {
+                var trigger = ContentRule.Trigger(urlFilter: ".*")
+                trigger.unlessDomain = key.split(separator: ",").map(String.init)
+                cosmetic.append(ContentRule(trigger: trigger, action: .hide(chunk)))
+            }
         }
         for key in domainHideOrder {
             let (ifDomain, unlessDomain) = splitDomainKey(key)
-            for chunk in chunks(domainHide[key] ?? []) {
+            for chunk in chunks((domainHide[key] ?? []).filter { !neverHidden.contains($0) }) {
                 var trigger = ContentRule.Trigger(urlFilter: ".*")
                 trigger.ifDomain = ifDomain
                 trigger.unlessDomain = unlessDomain
