@@ -440,6 +440,10 @@ final class AppState {
         domains.blocks(on: host)
     }
 
+    func stripsTrackingParameters(on host: String?) -> Bool {
+        domains.stripsTrackingParameters(on: host)
+    }
+
     func setAdBlockingOff(_ off: Bool, forHost host: String) {
         var changed = domains
         _ = changed.setAdBlockingOff(off, forHost: host)

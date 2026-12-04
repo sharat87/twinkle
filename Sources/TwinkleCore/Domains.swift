@@ -12,11 +12,16 @@ public struct DomainSettings: Codable, Equatable, Sendable {
     /// `Domains.noContainer` for no container. "" undoes a parent domain's
     /// assignment: the site opens in any container.
     public var container: String?
+    /// Whether tracking parameters (`utm_source` and the like) stay on
+    /// this domain's addresses.
+    public var keepTrackingParameters: Bool?
 
-    public init(zoom: Double? = nil, adBlockingOff: Bool? = nil, container: String? = nil) {
+    public init(zoom: Double? = nil, adBlockingOff: Bool? = nil, container: String? = nil,
+                keepTrackingParameters: Bool? = nil) {
         self.zoom = zoom
         self.adBlockingOff = adBlockingOff
         self.container = container
+        self.keepTrackingParameters = keepTrackingParameters
     }
 
     public var isEmpty: Bool { self == DomainSettings() }
@@ -102,6 +107,11 @@ public struct Domains: Codable, Equatable, Sendable {
     /// Whether the blocker should run on pages from `host`.
     public func blocks(on host: String?) -> Bool {
         !(value(\.adBlockingOff, forHost: host) ?? false)
+    }
+
+    /// Whether tracking parameters are taken off addresses on `host`.
+    public func stripsTrackingParameters(on host: String?) -> Bool {
+        !(value(\.keepTrackingParameters, forHost: host) ?? false)
     }
 
     @discardableResult

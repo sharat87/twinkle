@@ -6,6 +6,8 @@ import WebKit
 private final class TwinkleWebView: WKWebView {
     var contextMenuFrameURL: URL?
     var contextMenuSelectedURL: Address.SelectedURL?
+    /// The link right-clicked, if any.
+    var contextMenuLinkURL: URL?
     var onOpenInNewTab: ((URL) -> Void)?
     /// You clicked or typed in the page.
     var onInput: (() -> Void)?
@@ -34,6 +36,14 @@ private final class TwinkleWebView: WKWebView {
                 menu.insertItem(item, at: searchIndex ?? 0)
             }
         }
+        // Copy Link copies the address without tracking parameters.
+        if let link = contextMenuLinkURL, AppState.shared.stripsTrackingParameters(on: link.host()),
+           let clean = TrackingParameters.clean(link),
+           let copyLink = menu.items.first(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierCopyLink" }) {
+            copyLink.target = self
+            copyLink.action = #selector(copyCleanLink(_:))
+            copyLink.representedObject = clean
+        }
         if let frameURL = contextMenuFrameURL {
             let action = #selector(openFrameInNewTab(_:))
             if !menu.items.contains(where: { $0.action == action }) {
@@ -50,6 +60,15 @@ private final class TwinkleWebView: WKWebView {
         super.didCloseMenu(menu, with: event)
         contextMenuFrameURL = nil
         contextMenuSelectedURL = nil
+        contextMenuLinkURL = nil
+    }
+
+    @objc private func copyCleanLink(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(url.absoluteString, forType: .URL)
+        pasteboard.setString(url.absoluteString, forType: .string)
     }
 
     @objc private func openURLInNewTab(_ sender: NSMenuItem) {
@@ -72,9 +91,9 @@ private final class ContextMenuHandler: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let webView, message.webView === webView else { return }
-        let selected = (message.body as? String).flatMap(Address.selectedURL)
-        webView.contextMenuSelectedURL = selected
+        guard let webView, message.webView === webView, let body = message.body as? [String: Any] else { return }
+        webView.contextMenuSelectedURL = (body["text"] as? String).flatMap(Address.selectedURL)
+        webView.contextMenuLinkURL = (body["link"] as? String).flatMap(URL.init(string:))
 
         guard !message.frameInfo.isMainFrame else {
             webView.contextMenuFrameURL = nil
@@ -455,7 +474,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                         var sel = window.getSelection();
                         if (sel && !sel.isCollapsed) { text = sel.toString(); }
                     }
-                    window.webkit.messageHandlers["\(handlerName)"].postMessage(text);
+                    var link = el && el.closest && el.closest("a[href]");
+                    window.webkit.messageHandlers["\(handlerName)"].postMessage({ text: text, link: link ? link.href : "" });
                 }, true);
                 """,
             injectionTime: .atDocumentStart,
@@ -518,8 +538,16 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        if #available(macOS 27, *), action.targetFrame?.isMainFrame == true {
+            preferences.globalPrivacyControlEnabled = AppState.shared.settings.globalPrivacyControl
+        }
+        decide(action, in: webView, preferences: preferences) { decisionHandler($0, preferences) }
+    }
+
+    private func decide(_ action: WKNavigationAction, in webView: WKWebView, preferences: WKWebpagePreferences,
+                        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if action.shouldPerformDownload {
             decisionHandler(.download)
             return
@@ -568,6 +596,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         if action.targetFrame?.isMainFrame == true {
             if action.navigationType == .backForward { externalURL = nil }
+            let clean = withoutTrackingParameters(url, action: action)
+            let url = clean ?? url
             if let assigned = assignedElsewhere(url, action: action) {
                 host?.tab(self, open: url, inAssigned: assigned)
                 decisionHandler(.cancel)
@@ -579,6 +609,21 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                 request.mainDocumentURL = https
                 webView.load(request)
                 return
+            }
+            if let clean {
+                var request = action.request
+                request.url = clean
+                request.mainDocumentURL = clean
+                // WebKit ignores alternateRequest on a redirect, which looks
+                // like any other load the page starts while loading: those
+                // are cancelled and loaded again instead.
+                if #available(macOS 27, *), !(action.navigationType == .other && webView.isLoading) {
+                    preferences.alternateRequest = request
+                } else {
+                    decisionHandler(.cancel)
+                    webView.load(request)
+                    return
+                }
             }
             if !errorPageLoading {
                 clearTLSError()
@@ -624,6 +669,15 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             return nil
         }
         return .some(assignment.container?.id)
+    }
+
+    /// `url` without tracking parameters (`utm_source`, `fbclid`, …), for
+    /// page loads but not form posts or back/forward, which load as they are.
+    private func withoutTrackingParameters(_ url: URL, action: WKNavigationAction) -> URL? {
+        guard (action.request.httpMethod ?? "GET").uppercased() == "GET",
+              ![.backForward, .formResubmitted].contains(action.navigationType),
+              AppState.shared.stripsTrackingParameters(on: url.host()) else { return nil }
+        return TrackingParameters.clean(url)
     }
 
     /// The `https:` address to load instead of an `http:` page, like

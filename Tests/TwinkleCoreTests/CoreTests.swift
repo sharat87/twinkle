@@ -329,9 +329,30 @@ import Testing
     }
 
     @Test func proceduralCosmeticsAreSkipped() {
-        let result = FilterConverter.convert("##div:has-text(Sponsored)\nexample.com##+js(nobab)\nexample.com#@#.ad\nexample.com#?#.x:-abp-has(.y)")
+        let result = FilterConverter.convert("##div:has-text(Sponsored)\nexample.com##+js(nobab)\nexample.com#@#.ad:has-text(x)\nexample.com#?#.x:-abp-has(.y)")
         #expect(result.rules.isEmpty)
         #expect(result.skipped == 4)
+    }
+
+    @Test func elementHidingExceptions() throws {
+        let all = rules("""
+        ##.ad
+        ##.cookie-bar
+        ##.popup
+        ##.gone
+        news.com##.gone
+        a.com,b.com#@#.cookie-bar
+        b.com#@#.popup
+        a.com#@#.popup
+        #@#.gone
+        ~c.com#@#.ad
+        """)
+        #expect(all.count == 2)
+        let everywhere = try #require(all.first { $0.trigger.unlessDomain == nil })
+        #expect(everywhere.action == .hide(".ad"))
+        let excepted = try #require(all.first { $0.trigger.unlessDomain != nil })
+        #expect(excepted.trigger.unlessDomain == ["*a.com", "*b.com"])
+        #expect(excepted.action == .hide(".cookie-bar, .popup"))
     }
 
     @Test func exceptionsComeAfterBlocksAndPageExceptionsLast() {
@@ -769,5 +790,36 @@ import Testing
         #expect(Markdown.link(title: "  ", url: u("https://example.com/x")) == "[example.com](https://example.com/x)")
         #expect(Markdown.link(title: "Wiki", url: u("https://en.wikipedia.org/wiki/Swift_(language)"))
                 == "[Wiki](https://en.wikipedia.org/wiki/Swift_%28language%29)")
+    }
+}
+
+@Suite struct TrackingParameterTests {
+    func clean(_ s: String) -> String? { TrackingParameters.clean(URL(string: s)!)?.absoluteString }
+
+    @Test func removesTrackingKeepsTheRest() {
+        #expect(clean("https://example.com/a?id=5&utm_source=x&utm_medium=y&fbclid=Z#top") == "https://example.com/a?id=5#top")
+        #expect(clean("https://example.com/?utm_campaign=x") == "https://example.com/")
+        #expect(clean("https://example.com/?q=a%20b&gclid=1&x=%26") == "https://example.com/?q=a%20b&x=%26")
+    }
+
+    @Test func leavesCleanAddressesAlone() {
+        #expect(clean("https://example.com/?id=5&utm=1&my_utm_source=2") == nil)
+        #expect(clean("https://example.com/") == nil)
+        #expect(clean("ftp://example.com/?utm_source=x") == nil)
+    }
+
+    @Test func plainNamesOnlyOnTheirSites() {
+        #expect(clean("https://www.youtube.com/watch?v=abc&si=xyz") == "https://www.youtube.com/watch?v=abc")
+        #expect(clean("https://example.com/?si=xyz") == nil)
+        #expect(clean("https://x.com/user/status/1?s=20&t=abc") == "https://x.com/user/status/1")
+    }
+
+    @Test func keepTrackingParametersPerDomain() {
+        let domains = Domains(["example.com": DomainSettings(keepTrackingParameters: true)])
+        #expect(!domains.stripsTrackingParameters(on: "www.example.com"))
+        #expect(domains.stripsTrackingParameters(on: "other.com"))
+        let off = Domains(["*": DomainSettings(keepTrackingParameters: true), "a.com": DomainSettings(keepTrackingParameters: false)])
+        #expect(!off.stripsTrackingParameters(on: "b.com"))
+        #expect(off.stripsTrackingParameters(on: "a.com"))
     }
 }

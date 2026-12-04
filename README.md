@@ -20,7 +20,9 @@ A minimal web browser for macOS, built on the system's WebKit. It's meant to be 
 - No MCP. There's AppleScript support, which your agent can use.
 - Idle tabs unload to keep a low footprint.
 - Shows response status code, like `200 OK` next to address bar.
-- Of course, ad & tracker blocking.
+- Of course, ad & tracker blocking. Cookie banners hidden too, with EasyList's cookie list.
+- Tracking parameters (`utm_source`, `fbclid`, `gclid` and the like) are taken off addresses before the page loads, and off links you copy with Copy Link.
+- Sends Global Privacy Control (`Sec-GPC: 1`), asking sites not to sell or share your data (macOS 27 and later).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -59,7 +61,7 @@ Everything lives in Twinkle's sandbox container, in `~/Library/Containers/dev.tw
 
 | File | What |
 |---|---|
-| `settings.json` | Filter lists, your containers, and settings per domain (`zoom`, `adBlockingOff`, `container`). Missing keys take defaults. |
+| `settings.json` | Filter lists, your containers, and settings per domain (`zoom`, `adBlockingOff`, `keepTrackingParameters`, `container`). Missing keys take defaults. |
 | `session.json` | Open tabs, restored at launch. |
 | `tab-history/` | Each open tab's back/forward list (with scroll positions and form contents), one file per tab named by its id in `session.json`, so tabs come back with their Back and Forward. |
 | `filters/custom.txt` | Your own filter rules. |
@@ -78,19 +80,25 @@ Downloads go to `~/Downloads`: that's all the sandbox lets Twinkle write.
 {
   "filterLists": [
     "https://easylist.to/easylist/easylist.txt",
-    "https://easylist.to/easylist/easyprivacy.txt"
+    "https://easylist.to/easylist/easyprivacy.txt",
+    "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"
   ],
   "filterListRefreshDays": 4,
   "unloadTabsAfterMinutes": 30,
   "historyDays": 180,
   "monospaceFont": "Monaco",
-  "monospaceFontSize": 18
+  "monospaceFontSize": 18,
+  "globalPrivacyControl": true
 }
 ```
 
 Searches go to DuckDuckGo, and there's no search setting: use DuckDuckGo's `!bang`s (`!g swift`, `! swift` for the first result) or, for keyword searches, Alfred or Raycast.
 
-`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, and `container` by container name, or `"none"` for no container): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Personal"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
+`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `keepTrackingParameters`, and `container` by container name, or `"none"` for no container): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Personal"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
+
+Tracking parameters come off links, typed addresses and redirects, but not form posts or back/forward. The list is built in (see `Sources/TwinkleCore/TrackingParameters.swift`); `"keepTrackingParameters": true` leaves a site's addresses alone, and on `"*"`, every site's. `globalPrivacyControl: false` stops sending GPC.
+
+The third filter list hides cookie banners (and blocks the scripts behind many of them), which is as good as declining them: nothing is accepted. A few sites leave a dimmed page behind, and "pay or accept" walls are left alone, as a subscription offer. It's an ordinary list: remove it from `filterLists` to see banners again.
 
 `unloadTabsAfterMinutes: 0` keeps every tab loaded. `historyDays: 0` keeps no history. `monospaceFont` and `monospaceFontSize` (CSS pixels) are what pages asking for `monospace` get, and what plain text and JSON are shown in; they apply to tabs opened after the change. The window title ends in ` (host)` so KeePassXC auto-type can match on it.
 

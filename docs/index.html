@@ -275,7 +275,9 @@
         <ul>
           <li>Containers with their own cookie jars, like Firefox's. Sites can be pinned to one.</li>
           <li>Sign-in links from other apps (<code>aws login</code> and friends) ask which container to open in.</li>
-          <li>Ad and tracker blocking, with EasyList and your own rules.</li>
+          <li>Ad and tracker blocking, with EasyList and your own rules. Cookie banners hidden, too.</li>
+          <li>Tracking parameters like <code>utm_source</code> and <code>fbclid</code> come off links before they load.</li>
+          <li>Sends Global Privacy Control, asking sites not to sell or share your data.</li>
           <li>Camera, mic, screen capture and passkeys are refused, without a prompt.</li>
           <li>Runs in the App Sandbox, so other apps can't read its cookies or history.</li>
           <li>HTTPS first; plain HTTP only if that fails.</li>
