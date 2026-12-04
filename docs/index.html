@@ -131,6 +131,62 @@
   footer { border-top: 1px solid var(--line); padding: 32px 0 56px; color: var(--muted); font-size: 15px; }
   footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 
+  /* Comparison diagram */
+  .compare { text-align: center; }
+  .compare .sub { margin-bottom: 8px; }
+  .venn { position: relative; max-width: 640px; margin: 0 auto; }
+  .venn svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .venn .circle { fill: var(--text); fill-opacity: 0.025; stroke: var(--muted); stroke-opacity: 0.5; stroke-width: 1.5; }
+  .venn .circle.t { fill: var(--accent); fill-opacity: 0.1; stroke: var(--accent); stroke-opacity: 0.9; stroke-width: 2; }
+  .venn .label { position: absolute; transform: translate(-50%, -50%); font-weight: 600; font-size: 15px; color: var(--muted); white-space: nowrap; }
+  .venn .label.start { transform: translate(0, -50%); }
+  .venn .label.end { transform: translate(-100%, -50%); }
+  .venn .label.t { color: var(--accent-text); font-size: 17px; }
+
+  .dot {
+    position: absolute;
+    width: 14px; height: 14px; margin: -7px 0 0 -7px;
+    border-radius: 50%;
+    cursor: help;
+    outline: none;
+  }
+  .dot::before { content: ""; position: absolute; inset: -8px; } /* bigger tap target */
+  .dot.has { background: var(--accent); box-shadow: 0 0 0 3px var(--bg); }
+  .dot.not { background: var(--bg); border: 2px solid var(--muted); }
+  .dot:hover, .dot:focus { z-index: 5; }
+  .dot.has:hover, .dot.has:focus { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .dot.not:hover, .dot.not:focus { border-color: var(--text); }
+
+  .pop {
+    position: absolute;
+    left: 50%; bottom: calc(100% + 12px);
+    width: 230px;
+    transform: translateX(-50%);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+    padding: 10px 12px;
+    font-size: 14px; line-height: 1.45;
+    text-align: left;
+    color: var(--muted);
+    opacity: 0; visibility: hidden;
+    transition: opacity 0.12s, visibility 0.12s;
+    pointer-events: none;
+  }
+  .pop b { display: block; color: var(--text); font-weight: 600; margin-bottom: 2px; }
+  .dot:hover .pop, .dot:focus .pop { opacity: 1; visibility: visible; }
+  .dot.below .pop { bottom: auto; top: calc(100% + 12px); }
+  .dot.l .pop { left: -12px; transform: none; }
+  .dot.r .pop { left: auto; right: -12px; transform: none; }
+
+  .legend { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; margin: 20px 0 0; color: var(--muted); font-size: 14px; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .legend i.has { background: var(--accent); }
+  .legend i.not { border: 2px solid var(--muted); }
+  .fine { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+
   @media (max-width: 720px) {
     body { font-size: 16px; }
     .wrap { padding: 0 16px; }
@@ -162,6 +218,48 @@
     <img src="screenshot-light.png" width="1392" height="931" alt="Twinkle showing Apple's WKWebView documentation in a Work container, with the tab list on the right">
   </picture>
 </header>
+
+<section class="compare">
+  <div class="wrap">
+    <h2>Where it sits</h2>
+    <p class="sub">Hover or tap a dot.</p>
+<div class="venn">
+<svg viewBox="0 0 600 480" aria-hidden="true">
+<circle class="circle t" cx="190" cy="240" r="160"/>
+<circle class="circle" cx="410" cy="240" r="150"/>
+<circle class="circle" cx="300" cy="190" r="160"/>
+<circle class="circle" cx="300" cy="290" r="160"/>
+</svg>
+<span class="label t start" style="left:2.33%;top:18.75%">Twinkle</span>
+<span class="label middle" style="left:50.00%;top:3.33%">Firefox</span>
+<span class="label middle" style="left:50.00%;top:97.08%">Brave</span>
+<span class="label end" style="left:97.67%;top:18.75%">Chrome</span>
+<span class="dot has l" tabindex="0" style="left:16.00%;top:50.00%"><span class="pop"><b>Hints mode</b>Press ⌘I and every link gets a label; type it to follow. Built in, no extension.</span></span>
+<span class="dot has l" tabindex="0" style="left:16.00%;top:37.50%"><span class="pop"><b>Sign-in links ask</b><code>aws login</code> and friends ask which container to open in.</span></span>
+<span class="dot has l" tabindex="0" style="left:16.00%;top:62.50%"><span class="pop"><b>No permission prompts</b>Camera, mic, screen sharing and passkeys are refused without asking.</span></span>
+<span class="dot has l" tabindex="0" style="left:8.00%;top:44.17%"><span class="pop"><b>Status code</b>The response status, like <code>200 OK</code>, sits beside the address.</span></span>
+<span class="dot has l" tabindex="0" style="left:8.00%;top:55.83%"><span class="pop"><b>Monospace address bar</b>Look-alike letters in a phishing URL are easy to tell apart.</span></span>
+<span class="dot has below l" tabindex="0" style="left:22.00%;top:27.50%"><span class="pop"><b>Settings are a file</b><code>settings.json</code>, no preferences window. Reloaded when you switch back.</span></span>
+<span class="dot has below" tabindex="0" style="left:33.33%;top:26.67%"><span class="pop"><b>Containers</b>Separate cookie jars per container, like Firefox’s Multi-Account Containers.</span></span>
+<span class="dot has below" tabindex="0" style="left:43.33%;top:25.00%"><span class="pop"><b>Recent-order ⌃Tab</b>⌃Tab goes to the tab you used last, like Firefox’s option for it.</span></span>
+<span class="dot has" tabindex="0" style="left:33.33%;top:73.33%"><span class="pop"><b>Ad blocking built in</b>Like Brave Shields: EasyList and your own rules, no extension.</span></span>
+<span class="dot has" tabindex="0" style="left:36.67%;top:50.00%"><span class="pop"><b>Trackers blocked</b>Out of the box, as Firefox and Brave do.</span></span>
+<span class="dot has" tabindex="0" style="left:50.67%;top:50.00%"><span class="pop"><b>Idle tabs unload</b>Everyone does this now; Twinkle does it after 30 minutes.</span></span>
+<span class="dot has" tabindex="0" style="left:50.67%;top:37.50%"><span class="pop"><b>Per-site zoom</b>Zoom is remembered per site.</span></span>
+<span class="dot not" tabindex="0" style="left:64.67%;top:50.00%"><span class="pop"><b>Extensions</b>Twinkle has none. Blocking is built in.</span></span>
+<span class="dot not" tabindex="0" style="left:64.67%;top:37.50%"><span class="pop"><b>Developer tools</b>Use another browser for those.</span></span>
+<span class="dot not" tabindex="0" style="left:64.67%;top:62.50%"><span class="pop"><b>AI assistant</b>Firefox, Chrome and Brave each have one in a sidebar. Twinkle doesn’t.</span></span>
+<span class="dot not r" tabindex="0" style="left:72.67%;top:49.17%"><span class="pop"><b>Accounts and sync</b>Twinkle keeps everything on your Mac.</span></span>
+<span class="dot not" tabindex="0" style="left:68.67%;top:74.17%"><span class="pop"><b>Chromium engine</b>Chrome and Brave share Blink. Twinkle uses the system’s WebKit.</span></span>
+<span class="dot not below" tabindex="0" style="left:51.33%;top:15.00%"><span class="pop"><b>Gecko</b>Firefox’s own engine.</span></span>
+<span class="dot not r" tabindex="0" style="left:83.33%;top:50.00%"><span class="pop"><b>Google account</b>Signed in to Google at the centre of it.</span></span>
+<span class="dot not" tabindex="0" style="left:51.33%;top:85.00%"><span class="pop"><b>Crypto wallet</b>And Brave Rewards.</span></span>
+</div>
+
+    <div class="legend"><span><i class="has"></i>Twinkle has it</span><span><i class="not"></i>Twinkle doesn't</span></div>
+    <p class="fine">What each browser does out of the box, or with its own official add-on, as of late 2026.</p>
+  </div>
+</section>
 
 <section>
   <div class="wrap">
