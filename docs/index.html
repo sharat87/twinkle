@@ -109,8 +109,8 @@
   .group li { margin: 6px 0; }
   .group li::marker { color: var(--muted); }
 
-  .wont { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 32px; }
-  .wont li { padding: 10px 0 10px 28px; position: relative; border-bottom: 1px solid var(--line); }
+  .wont { list-style: none; padding: 0; margin: 0; }
+  .wont li { padding: 10px 0 10px 28px; position: relative; }
   .wont li::before {
     content: "×";
     position: absolute; left: 4px; top: 9px;
@@ -214,15 +214,15 @@
   <div class="wrap narrow">
     <h2>What it won't do</h2>
     <p class="sub">The list that keeps Twinkle small. It isn't waiting to be filled in.</p>
-    <ul class="wont">
-      <li><strong>No preferences window.</strong> Edit <code>settings.json</code>.</li>
-      <li><strong>No toolbar or command palette.</strong> The menu bar is the palette.</li>
-      <li><strong>No extensions.</strong> Blocking is built in.</li>
-      <li><strong>No devtools.</strong> Use another browser for that.</li>
-      <li><strong>No accounts or sync.</strong> Your data stays on your Mac.</li>
-      <li><strong>No permission prompts.</strong> The answer is always no.</li>
-      <li><strong>No AI sidebar.</strong> No MCP either; there's AppleScript.</li>
-      <li><strong>No roadmap.</strong> It's meant to be finished.</li>
+    <ul class="wont" style="font-weight:bold">
+      <li>No preferences UI, just edit <code>settings.json</code>.
+      <li>No toolbar or command palette, just the menu bar.
+      <li>No extensions.</li>
+      <li>No devtools.
+      <li>No accounts or sync, just local data.
+      <li>Permission prompts are auto-NO for most things.
+      <li>No AI sidebar. No MCP either; there's AppleScript.
+      <li>No roadmap. It's meant to be finished.
     </ul>
   </div>
 </section>
@@ -230,7 +230,7 @@
 <section id="install" class="install">
   <div class="wrap narrow">
     <h2>Get Twinkle</h2>
-    <p>A signed download is on its way. Until then, build it from source. It needs macOS 14 or later and Swift 6; the Command Line Tools are enough, no Xcode.</p>
+    <p>A signed download is on its way, I'm yet to pay for the dev program. Until then, build it from source. It needs macOS 14 or later and Swift 6; the Command Line Tools are enough, no Xcode.</p>
 <pre><code>git clone https://github.com/sharat87/twinkle
 cd twinkle
 scripts/make-signing-identity.sh   # once per Mac
@@ -242,7 +242,7 @@ scripts/make-signing-identity.sh   # once per Mac
 <footer>
   <div class="wrap">
     <span>Twinkle is MIT licensed.</span>
-    <span>Made by <a href="https://github.com/sharat87">Shrikant Sharat Kandula</a>.</span>
+    <span>Made by <a href="https://sharats.me">Shri</a>.</span>
   </div>
 </footer>
 
