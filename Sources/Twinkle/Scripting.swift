@@ -19,8 +19,10 @@ enum Scripting {
     }
 
     /// Whether scripts may drive `tab`; if not, the current command fails
-    /// with an error saying why.
+    /// with an error saying why. Reads settings.json again first, so an
+    /// `appleScriptEnabled` just edited counts without switching to Twinkle.
     static func check(_ tab: Tab) -> Bool {
+        AppState.shared.reload()
         if AppState.shared.allowsAppleScript(tab.containerID) { return true }
         let name = AppState.shared.container(tab.containerID)?.name
         fail("The tab is in \(name.map { "the \($0) container" } ?? "no container"), which doesn't allow AppleScript. "
@@ -184,6 +186,7 @@ final class NewTabCommand: NSScriptCommand {
             let state = AppState.shared
             let container: Container
             if let name {
+                state.reload()
                 let wanted = name.lowercased()
                 let allowed = state.containers.filter(\.appleScriptEnabled)
                     + state.temporaries.filter { state.scriptTemporaries.contains($0.id) }

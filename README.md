@@ -161,7 +161,7 @@ The application and each window expose `tabs` (so `tab id "…"` finds a tab in 
 tell application "Twinkle" to get {URL, title} of active tab of front window
 ```
 
-Everything else (opening tabs, setting a tab's `URL`, `close`, `do JavaScript`, `snapshot`, `answer dialog`, `screenshot`) works only in containers with `"appleScriptEnabled": true` in settings.json, and in temporary containers a script made. A script can't touch your other containers' pages or cookies, and sites assigned to other containers don't pull its tabs out.
+Everything else (opening tabs, setting a tab's `URL`, `close`, `do JavaScript`, `snapshot`, `answer dialog`, `screenshot`) works only in containers with `"appleScriptEnabled": true` in settings.json, and in temporary containers a script made. Each such command reads settings.json again first, so turning it on takes effect right away. A script can't touch your other containers' pages or cookies, and sites assigned to other containers don't pull its tabs out.
 
 ```applescript
 tell application "Twinkle"
