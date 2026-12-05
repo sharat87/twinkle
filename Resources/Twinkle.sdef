@@ -9,6 +9,12 @@
 	<xi:include href="file:///System/Library/ScriptingDefinitions/CocoaStandard.sdef" xpointer="xpointer(/dictionary/suite)"/>
 
 	<suite name="Twinkle Suite" code="Twnk" description="Tabs, and scripting pages in containers that allow it. Agents: start with the agent guide command, which says how to drive Twinkle.">
+		<class-extension extends="application" description="Twinkle.">
+			<element type="tab" access="r" description="Every window's tabs, so tab id &quot;…&quot; finds a tab wherever it is.">
+				<cocoa key="scriptAllTabs"/>
+			</element>
+		</class-extension>
+
 		<class-extension extends="window" description="A Twinkle window.">
 			<element type="tab" access="r">
 				<cocoa key="scriptTabs"/>

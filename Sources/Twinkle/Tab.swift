@@ -268,6 +268,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     var pageTitle: String { webView?.title ?? savedTitle }
 
     var isLoading: Bool { webView?.isLoading ?? false }
+    /// Made, with its address still waiting for the filter lists before it
+    /// loads (loadPending): not loading yet, but about to.
+    var isStarting: Bool { webView != nil && pendingURL != nil }
     var progress: Double { webView?.estimatedProgress ?? 0 }
     var isBlank: Bool { url == nil }
     var isUnloaded: Bool { webView == nil && !isBlank }
@@ -423,9 +426,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func loadPending() {
         guard let url = pendingURL else { return }
+        lastNavigationEvent = Date()
         Blocker.shared.whenReady { [weak self] in
             guard let self, let webView = self.webView else { return }
             self.pendingURL = nil
+            self.lastNavigationEvent = Date()
             if url.isFileURL {
                 webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
             } else {

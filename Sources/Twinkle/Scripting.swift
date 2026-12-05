@@ -70,6 +70,18 @@ enum Scripting {
     }
 }
 
+/// Every window's tabs, so a script can find a tab by its id alone
+/// (`tab id "…"`), whichever window it's in.
+extension NSApplication {
+    @objc var scriptAllTabs: [Tab] {
+        windows.flatMap { ($0.windowController as? BrowserWindowController)?.tabs ?? [] }
+    }
+
+    @objc func valueInScriptAllTabsWithUniqueID(_ id: String) -> Tab? {
+        scriptAllTabs.first { $0.id.uuidString == id }
+    }
+}
+
 extension NSWindow {
     private var browser: BrowserWindowController? { windowController as? BrowserWindowController }
 
@@ -382,7 +394,7 @@ final class WaitCommand: NSScriptCommand {
                     if let tab, Scripting.isOpen(tab) {
                         if tab.scriptDialog != nil {
                             result = true
-                        } else if !tab.isLoading, now.timeIntervalSince(start) >= 0.5,
+                        } else if !tab.isLoading, !tab.isStarting, now.timeIntervalSince(start) >= 0.5,
                                   now.timeIntervalSince(tab.lastNavigationEvent) >= 0.5 {
                             result = true
                         } else {

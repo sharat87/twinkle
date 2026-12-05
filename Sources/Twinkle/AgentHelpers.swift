@@ -9,7 +9,7 @@ enum AgentHelpers {
     static let prelude = #"""
     globalThis.twinkle ??= (() => {
       const refs = new Map(), ids = new WeakMap(), seen = new WeakSet();
-      let next = 1, snapshots = 0, shown = [];
+      let next = 1, snapshots = 0, shown = [], said = new Set();
       const ROLES = new Set(['button', 'link', 'checkbox', 'radio', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
         'option', 'switch', 'combobox', 'textbox', 'searchbox', 'slider', 'spinbutton', 'treeitem', 'listbox']);
       const SKIP = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'svg', 'canvas', 'video', 'audio']);
@@ -115,7 +115,13 @@ enum AgentHelpers {
         // Where each link address was listed, to list it once per stretch.
         const links = new Map();
         // Text, unless it just said the same (a row of cards' "FREE delivery").
-        const say = t => { if (t && !lines.slice(-4).includes(t)) lines.push(t); };
+        // A `*` before text that wasn't in the last snapshot, like "1 in cart".
+        const words = new Set();
+        const say = t => {
+          if (!t || lines.slice(-4).some(l => l === t || l === '* ' + t)) return;
+          words.add(t);
+          lines.push(snapshots > 0 && !said.has(t) ? '* ' + t : t);
+        };
         const flush = () => { say(cut(clean(text), 300)); text = ''; };
         // Near the screen: half a screen above to half below, and not far
         // off to the side (a carousel's hidden cards).
@@ -202,6 +208,7 @@ enum AgentHelpers {
         for (const n of now) seen.add(refs.get(n).deref());
         snapshots++;
         shown = now;
+        said = words;
         const max = Math.max(0, document.documentElement.scrollHeight - vh);
         const head = [`${document.title} — ${location.href}`,
           `Scrolled ${Math.round(scrollY)} of ${Math.round(max)} px (window ${innerWidth}×${vh}).` +
@@ -342,13 +349,15 @@ enum AgentHelpers {
     end tell
     ```
 
-    Keep `t` (or `id of t`, then `tab id "…" of front window`) between calls. Tabs open in the background; the user can watch.
+    Each osascript run is separate: keep `id of t`, and find the tab again with `set t to tab id "…"`. Tabs open in the \
+    background; the user can watch.
 
     ## Snapshots
 
     `snapshot t` gives the page as text: a line `[12] button "Add to cart"` (role, name, state) for each thing you can act on, \
-    plain lines for text, `#` lines for headings. A `*` after the number marks what's new since your last snapshot of this \
-    page, say a menu that opened. Numbers stay with their elements while the page is open. It covers what's near the \
+    plain lines for text, `#` lines for headings. A `*` marks what's new since your last snapshot of this page, after the \
+    number (`[45]* menuitem …`) or before text (`* 1 in cart`): read those first after acting, say for a panel or menu \
+    that opened. Numbers stay with their elements while the page is open. It covers what's near the \
     screen: scroll, or `snapshot t with all` for the whole page.
 
     ## Acting: do JavaScript
@@ -359,9 +368,10 @@ enum AgentHelpers {
 
     - `twinkle.click(n)`: scrolls to it, and clicks after returning. A link marked `new tab` opens one; to stay in \
     `t`, `set URL of t to (do JavaScript "return twinkle.el(n).href" in t)` instead
-    - `twinkle.fill(n, "text")`: replaces what's in a field (or chooses in a select)
+    - `twinkle.fill(n, "text")`: replaces what's in a field (or chooses in a select), at once
     - `twinkle.select(n, "option")`: a select's option, by its text or value
-    - `twinkle.press("Enter", n)`: a key, in n or the focused element; Enter submits a field's form
+    - `twinkle.press("Enter", n)`: a key, in n or the focused element; Enter submits a field's form after returning, so \
+    `twinkle.fill(3, "lamp"); return twinkle.press("Enter", 3)` searches
     - `twinkle.scroll("down")`: or "up", "top", "bottom", or a number to bring into view
     - `twinkle.read(n)`: an element's whole text, or the page's with no n
     - `twinkle.el(n)`: the element itself, for anything else
