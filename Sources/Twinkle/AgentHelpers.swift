@@ -17,6 +17,32 @@ enum AgentHelpers {
       const clean = s => (s || '').replace(/\s+/g, ' ').trim();
       const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
       const visible = el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true });
+      // What the page hides from screen readers: as in the accessibility
+      // tree, left out. Pages mark decoration so, like a price split into
+      // styled pieces whose readable copy is only for screen readers.
+      const ariaHidden = el => el.getAttribute('aria-hidden') === 'true';
+      // In the accessibility tree: screen readers read text that's
+      // transparent or squeezed to nothing (a price's readable copy), but
+      // not what isn't displayed or is hidden.
+      const present = el => el.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
+      // The element's text as a screen reader has it: what shows, and what's
+      // there only for screen readers, without what's hidden from them.
+      const shownText = root => {
+        let out = '';
+        const walk = node => {
+          for (const kid of node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes) {
+            if (kid.nodeType === 3) out += kid.data;
+            else if (kid.nodeType === 1 && !SKIP.has(kid.localName) && !ariaHidden(kid) && present(kid)) {
+              const block = !getComputedStyle(kid).display.startsWith('inline');
+              if (block) out += ' ';
+              walk(kid);
+              if (block) out += ' ';
+            }
+          }
+        };
+        walk(root);
+        return clean(out);
+      };
 
       const role = el => {
         const r = el.getAttribute('role');
@@ -53,7 +79,7 @@ enum AgentHelpers {
         if (tag === 'input' && ['button', 'submit', 'reset'].includes(type)) return clean(el.value);
         if (tag === 'input' && type === 'image') return clean(el.alt);
         if (!FIELDS.has(r)) {
-          n = clean(el.innerText);
+          n = shownText(el);
           if (!n) n = clean([...el.querySelectorAll('img[alt], svg[aria-label]')].map(i => i.alt || i.getAttribute('aria-label')).join(' '));
         }
         return n || clean(el.getAttribute('title') || el.getAttribute('placeholder') || '');
@@ -86,8 +112,15 @@ enum AgentHelpers {
       function snapshot({ all = false } = {}) {
         const lines = [], vh = innerHeight, now = [];
         let text = '', below = 0;
-        const flush = () => { const t = clean(text); if (t) lines.push(cut(t, 300)); text = ''; };
-        const near = rect => all || (rect.bottom > -vh * 0.5 && rect.top < vh * 1.5);
+        // Where each link address was listed, to list it once per stretch.
+        const links = new Map();
+        // Text, unless it just said the same (a row of cards' "FREE delivery").
+        const say = t => { if (t && !lines.slice(-4).includes(t)) lines.push(t); };
+        const flush = () => { say(cut(clean(text), 300)); text = ''; };
+        // Near the screen: half a screen above to half below, and not far
+        // off to the side (a carousel's hidden cards).
+        const near = rect => (all || rect.bottom > -vh * 0.5 && rect.top < vh * 1.5)
+          && rect.right > -innerWidth * 0.5 && rect.left < innerWidth * 1.5;
 
         const CONTROLS = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=tab], [role=menuitem], [role=option], [role=switch], [role=combobox], [role=textbox]';
         const children = (node, withText, inside = false) => {
@@ -102,7 +135,7 @@ enum AgentHelpers {
         // `inside`: within something already listed, so a wrapper that only
         // looks clickable isn't listed again.
         function visit(el, withText, inside = false) {
-          if (SKIP.has(el.localName) || !visible(el)) return;
+          if (SKIP.has(el.localName) || ariaHidden(el) || !present(el)) return;
           const style = getComputedStyle(el);
           const block = style.display !== 'contents' && !style.display.startsWith('inline');
           if (block) flush();
@@ -110,14 +143,35 @@ enum AgentHelpers {
           if (!r && !inside && style.cursor === 'pointer' && el.parentElement && getComputedStyle(el.parentElement).cursor !== 'pointer') r = 'clickable';
           if (r === 'clickable' && (inside || el.querySelector(CONTROLS))) r = null;
           const rect = el.getBoundingClientRect();
-          if (r && rect.width > 0 && rect.height > 0) {
+          if (r && rect.width > 0 && rect.height > 0 && visible(el)) {
             if (!near(rect)) { below++; return; }
             flush();
+            let nm = cut(name(el, r), 120);
+            // A product card links to its page from the picture, the title
+            // and the price: list it once, by its best name, and keep the
+            // rest's text.
+            const href = r === 'link' && el.href.split('#')[0];
+            const earlier = href && (links.get(href) || links.get('name:' + nm));
+            if (earlier && lines.length - earlier.line <= 12) {
+              if (!earlier.named && nm) {
+                now.splice(now.indexOf(earlier.n), 1);
+                lines[earlier.line] = '';
+              } else {
+                const t = shownText(el);
+                if (t && t !== earlier.name) say(cut(t, 300));
+                return;
+              }
+            }
             const n = ref(el);
             now.push(n);
             const fresh = snapshots > 0 && !seen.has(el) ? '*' : '';
-            let nm = cut(name(el, r), 120);
+            const named = !!nm;
             if (!nm && r === 'link') { const u = new URL(el.href, location.href); nm = cut((u.host === location.host ? '' : u.host) + u.pathname, 60); }
+            if (href) {
+              const at = { line: lines.length, n, named, name: nm };
+              links.set(href, at);
+              if (named) links.set('name:' + nm, at);
+            }
             lines.push(`[${n}]${fresh} ${r}${nm ? ' ' + JSON.stringify(nm) : ''}${state(el, r).map(s => ' ' + s).join('')}`);
             children(el, false, true);
             return;
@@ -152,7 +206,7 @@ enum AgentHelpers {
         const head = [`${document.title} — ${location.href}`,
           `Scrolled ${Math.round(scrollY)} of ${Math.round(max)} px (window ${innerWidth}×${vh}).` +
           (below ? ` ${below} more thing${below === 1 ? '' : 's'} to act on further away: scroll, or snapshot all.` : '')];
-        return head.concat('', lines).join('\n');
+        return head.concat('', lines.filter(Boolean)).join('\n');
       }
 
       const el = n => {
