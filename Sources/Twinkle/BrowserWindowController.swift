@@ -596,6 +596,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     // MARK: TabHost
 
+    var pageSize: NSSize {
+        pageArea.bounds.isEmpty ? NSSize(width: 1280, height: 800) : pageArea.bounds.size
+    }
+
     func tabDidChange(_ tab: Tab) {
         guard let row = index(of: tab) else { return }
         table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))

@@ -155,13 +155,13 @@ A link from another app opens in no container unless its site is assigned. One t
 
 ### AppleScript
 
-A window exposes `tabs` and `active tab`, with tab properties `id`, `URL`, `title`, `name` (alias of `title`), `container` (its name, or empty), and `loading`. Any tab's properties can be read, Chromium-style, which is what launchers like Alfred ask for:
+A window exposes `tabs` and `active tab`, with tab properties `id`, `URL`, `title`, `name` (alias of `title`), `container` (its name, or empty), `loading`, `frames` and `dialog` (both below). Any tab's properties can be read, Chromium-style, which is what launchers like Alfred ask for:
 
 ```applescript
 tell application "Twinkle" to get {URL, title} of active tab of front window
 ```
 
-Everything else (opening tabs, setting a tab's `URL`, `close`, `do JavaScript`) works only in containers with `"appleScriptEnabled": true` in settings.json, and in temporary containers a script made. A script can't touch your other containers' pages or cookies, and sites assigned to other containers don't pull its tabs out.
+Everything else (opening tabs, setting a tab's `URL`, `close`, `do JavaScript`, `answer dialog`, `screenshot`) works only in containers with `"appleScriptEnabled": true` in settings.json, and in temporary containers a script made. A script can't touch your other containers' pages or cookies, and sites assigned to other containers don't pull its tabs out.
 
 ```applescript
 tell application "Twinkle"
@@ -169,13 +169,31 @@ tell application "Twinkle"
   set u to new tab "https://example.org" in container "Agent"
   do JavaScript "return document.title" in t             -- an async function body: return, await
   set URL of t to "https://example.net"
+  wait for t                                              -- true once loaded, false after 30 s
+  do JavaScript "setTimeout(() => document.querySelector('a').click()); return" in t
+  wait for t timeout 10
+  set png to screenshot t                                 -- base64 PNG text
   close t
 end tell
 ```
 
 `search "query"` (optionally `limit 10`; default 30) searches bookmarks and history as the address bar does, best first, and gives each page's `title`, `URL` and whether it's `bookmarked`. Like reading tabs, it's allowed for any script macOS lets in.
 
-`new tab` opens in the background (requiring a full URL with scheme); pass `in container` an AppleScript-enabled container name (case-insensitive) or a script-created temporary container name (like `"Temporary 2"`, from `container of t`) to share its cookies. `do JavaScript` runs in the page and returns text, numbers and booleans as they are, anything else as JSON text; pages' Content Security Policies don't apply. macOS asks once per app (Terminal, your agent) before it may script Twinkle.
+`new tab` opens in the background (requiring a full URL with scheme); pass `in container` an AppleScript-enabled container name (case-insensitive) or a script-created temporary container name (like `"Temporary 2"`, from `container of t`) to share its cookies. `do JavaScript` runs in the page and returns text, numbers and booleans as they are, anything else as JSON text; pages' Content Security Policies don't apply. Page sizes are the window's, even for a tab never shown.
+
+`do JavaScript` fails, not hangs, if the page goes away before the script returns: to click something that loads another page, click in a `setTimeout` and return, then `wait for` the tab. `wait for` returns once the page has loaded and no other load has started for half a second, so a load a click started just now counts; give it a `timeout` in seconds (default 30) and it returns false when that runs out.
+
+A page's alert, confirm or prompt holds back every script's result until it's answered, so `do JavaScript` fails when one comes up, saying so. `dialog of t` is its message (empty when there's none), and `answer dialog true in t` answers OK, `false` Cancel, and text answers a prompt with that text.
+
+`frames of t` lists the addresses of the page's frames, and `do JavaScript "…" in t in frame "pay.example"` runs in the latest frame whose address has that text in it, even a frame from another site, out of the page's own reach. Frames announce themselves as they load, so a page loaded before its container allowed AppleScript needs a reload first.
+
+`screenshot t` gives what's on screen of the page as a PNG in base64 text (`osascript … | base64 -d > page.png`), even for a tab in the background or with Twinkle hidden.
+
+A script-made tab unloads when idle like any other (each script command counts as use); `do JavaScript` on one that has unloaded fails and starts it loading again, so `wait for` it and run the script again.
+
+Scripts click and type through the page's DOM, so the page sees `isTrusted: false` events; most sites don't mind.
+
+macOS asks once per app (Terminal, your agent) before it may script Twinkle.
 
 ### Alfred
 

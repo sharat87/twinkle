@@ -5,18 +5,24 @@ import AppKit
 @MainActor
 enum Dialogs {
     static func alert(_ message: String, from host: String?, done: @escaping () -> Void) -> PageDialog {
-        PageDialog(title: host.map { "\($0) says" } ?? "The page says", message: message, cancel: nil) { _ in done() }
+        let dialog = PageDialog(title: host.map { "\($0) says" } ?? "The page says", message: message, cancel: nil) { _ in done() }
+        dialog.fromScript = message
+        return dialog
     }
 
     static func confirm(_ message: String, from host: String?, done: @escaping (Bool) -> Void) -> PageDialog {
-        PageDialog(title: host.map { "\($0) says" } ?? "The page says", message: message, done: done)
+        let dialog = PageDialog(title: host.map { "\($0) says" } ?? "The page says", message: message, done: done)
+        dialog.fromScript = message
+        return dialog
     }
 
     static func prompt(_ message: String, defaultText: String?, from host: String?,
                        done: @escaping (String?) -> Void) -> PageDialog {
         let field = NSTextField(string: defaultText ?? "")
-        return PageDialog(title: host.map { "\($0) asks" } ?? "The page asks", message: message,
-                          fields: [field]) { done($0 ? field.stringValue : nil) }
+        let dialog = PageDialog(title: host.map { "\($0) asks" } ?? "The page asks", message: message,
+                                fields: [field]) { done($0 ? field.stringValue : nil) }
+        dialog.fromScript = message
+        return dialog
     }
 
     /// HTTP Basic/Digest sign-in. Plain fields, so password managers'
@@ -72,12 +78,17 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     let title: String
     /// Asking to open an app, so a page can't stack up more of them.
     var isAppPrompt = false
+    /// The message of the page's own alert, confirm or prompt, which
+    /// AppleScript may read and answer; nil for Twinkle's dialogs and sign-ins.
+    var fromScript: String?
+    private let fields: [NSTextField]
 
     init(title: String, message: String?, fields: [NSTextField] = [], choices: ChoiceList? = nil,
          ok: String = "OK", cancel: String? = "Cancel", done: @escaping (Bool) -> Void) {
         self.done = done
         self.title = title
         self.focus = fields.first ?? choices
+        self.fields = fields
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.withAlphaComponent(0.15).cgColor
@@ -187,6 +198,12 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     /// Answers it as Cancel (OK for a plain alert): for a tab that closes
     /// or unloads with it still up.
     func dismiss() { finish(false) }
+
+    /// AppleScript's answer: OK or Cancel, and the text for a prompt.
+    func answer(_ ok: Bool, text: String?) {
+        if let text, let field = fields.first { field.stringValue = text }
+        finish(ok)
+    }
 
     @objc private func okPressed() { finish(true) }
     @objc private func cancelPressed() { finish(false) }

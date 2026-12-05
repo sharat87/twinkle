@@ -38,8 +38,21 @@
 			<property name="loading" code="Tlod" type="boolean" access="r" description="Is the page still loading?">
 				<cocoa key="scriptLoading"/>
 			</property>
+			<property name="frames" code="Tfrm" access="r" description="The addresses of the page's frames, for do JavaScript … in frame. Only in a container that allows AppleScript.">
+				<type type="text" list="yes"/>
+				<cocoa key="scriptFrameURLs"/>
+			</property>
+			<property name="dialog" code="Tdlg" type="text" access="r" description="The message of the page's alert, confirm or prompt waiting for an answer, or empty.">
+				<cocoa key="scriptDialogMessage"/>
+			</property>
 			<responds-to command="close">
 				<cocoa method="handleCloseScriptCommand:"/>
+			</responds-to>
+			<responds-to command="wait for">
+				<cocoa method="handleWaitScriptCommand:"/>
+			</responds-to>
+			<responds-to command="screenshot">
+				<cocoa method="handleScreenshotScriptCommand:"/>
 			</responds-to>
 		</class>
 
@@ -81,7 +94,33 @@
 			<parameter name="in" code="Ttab" type="tab" description="The tab.">
 				<cocoa key="tab"/>
 			</parameter>
-			<result type="any" description="Text, a number, a boolean, or JSON text for anything else."/>
+			<parameter name="in frame" code="Tfrm" type="text" optional="yes" description="Run it in the frame whose address has this text in it (see frames), not the page.">
+				<cocoa key="frame"/>
+			</parameter>
+			<result type="any" description="Text, a number, a boolean, or JSON text for anything else. Fails if the page goes away or shows a dialog first."/>
+		</command>
+
+		<command name="wait for" code="TwnkWait" description="Waits until the tab's page has loaded and no new load has started for half a second, so a load a click just started counts.">
+			<cocoa class="TwinkleWaitCommand"/>
+			<direct-parameter type="tab" description="The tab."/>
+			<parameter name="timeout" code="Ttmo" type="real" optional="yes" description="Give up after this many seconds (default 30).">
+				<cocoa key="timeout"/>
+			</parameter>
+			<result type="boolean" description="True once it has loaded (or shows a dialog), false at the timeout."/>
+		</command>
+
+		<command name="answer dialog" code="TwnkAnsD" description="Answers the page's alert, confirm or prompt. Only in a container that allows AppleScript.">
+			<cocoa class="TwinkleAnswerDialogCommand"/>
+			<direct-parameter type="any" description="true for OK, false for Cancel, or the text to answer a prompt with."/>
+			<parameter name="in" code="Ttab" type="tab" description="The tab.">
+				<cocoa key="tab"/>
+			</parameter>
+		</command>
+
+		<command name="screenshot" code="TwnkShot" description="What's on screen of the tab's page, even in the background. Only in a container that allows AppleScript.">
+			<cocoa class="TwinkleScreenshotCommand"/>
+			<direct-parameter type="tab" description="The tab."/>
+			<result type="text" description="A PNG image, as base64 text."/>
 		</command>
 	</suite>
 </dictionary>

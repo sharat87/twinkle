@@ -14,6 +14,10 @@ enum Scripting {
         NSApp.orderedWindows.lazy.compactMap { $0.windowController as? BrowserWindowController }.first
     }
 
+    static func isOpen(_ tab: Tab) -> Bool {
+        NSApp.windows.contains { ($0.windowController as? BrowserWindowController)?.tabs.contains { $0 === tab } == true }
+    }
+
     /// Whether scripts may drive `tab`; if not, the current command fails
     /// with an error saying why.
     static func check(_ tab: Tab) -> Bool {
@@ -87,9 +91,18 @@ extension Tab {
         get { url?.absoluteString ?? "" }
         set {
             guard Scripting.check(self), let url = Scripting.url(newValue) else { return }
+            markActive()
             load(url)
         }
     }
+
+    /// The addresses of the page's frames (not the page itself), for
+    /// `do JavaScript … in frame`. Only in containers that allow AppleScript.
+    @objc var scriptFrameURLs: [String] { scriptFrames.map(\.url) }
+
+    /// The message of the page's alert, confirm or prompt waiting for an
+    /// answer, or empty.
+    @objc var scriptDialogMessage: String { scriptDialog?.fromScript ?? "" }
 
     override var objectSpecifier: NSScriptObjectSpecifier? {
         guard let window = host?.window, let windowSpecifier = window.objectSpecifier,
@@ -100,6 +113,16 @@ extension Tab {
 
     @objc func handleCloseScriptCommand(_ command: NSCloseCommand) -> Any? {
         if Scripting.check(self) { host?.tabWantsClose(self) }
+        return nil
+    }
+
+    @objc func handleWaitScriptCommand(_ command: NSScriptCommand) -> Any? {
+        WaitCommand.run(command, on: self)
+        return nil
+    }
+
+    @objc func handleScreenshotScriptCommand(_ command: NSScriptCommand) -> Any? {
+        ScreenshotCommand.run(command, on: self)
         return nil
     }
 }
@@ -164,13 +187,83 @@ final class NewTabCommand: NSScriptCommand {
     }
 }
 
-/// `do JavaScript "…" in tab`: runs the script as the body of an async
-/// function in the page, so `return` gives the result and `await` works.
+/// A `do JavaScript` waiting for the page's answer: resumed once, by the
+/// answer or by the tab when the page goes away first (Tab.failScriptCalls).
+@MainActor
+final class ScriptCall {
+    private var command: NSScriptCommand?
+
+    init(_ command: NSScriptCommand) { self.command = command }
+
+    func finish(_ result: NSAppleEventDescriptor?) {
+        guard let command else { return }
+        self.command = nil
+        command.resumeExecution(withResult: result)
+    }
+
+    func fail(_ message: String) {
+        guard let command else { return }
+        self.command = nil
+        command.scriptErrorNumber = errAEEventFailed
+        command.scriptErrorString = message
+        command.resumeExecution(withResult: nil)
+    }
+}
+
+/// Each frame of a page in a container that allows AppleScript tells
+/// Twinkle it's there (and when it goes), so `do JavaScript … in frame` can
+/// reach frames from other sites, which the page's own script can't. The
+/// script runs in a world of its own, out of the page's sight.
+@MainActor
+enum ScriptFrames {
+    static let world = WKContentWorld.world(name: "Twinkle AppleScript")
+
+    private final class Handler: NSObject, WKScriptMessageHandler {
+        weak var tab: Tab?
+        weak var webView: WKWebView?
+
+        init(tab: Tab, webView: WKWebView) {
+            self.tab = tab
+            self.webView = webView
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            MainActor.assumeIsolated {
+                guard let tab, let webView, message.webView === webView, !message.frameInfo.isMainFrame,
+                      let body = message.body as? [String: Any], let id = body["id"] as? String else { return }
+                tab.scriptFrames.removeAll { $0.id == id }
+                if body["gone"] as? Bool != true {
+                    tab.scriptFrames.append((id, message.frameInfo, body["url"] as? String ?? "", Date()))
+                }
+            }
+        }
+    }
+
+    static func install(_ controller: WKUserContentController, tab: Tab, webView: WKWebView) {
+        let name = "twinkleFrames_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        controller.add(Handler(tab: tab, webView: webView), contentWorld: world, name: name)
+        controller.addUserScript(WKUserScript(source: """
+            (() => {
+              if (window === window.top) return;
+              const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+              const post = gone => { try { webkit.messageHandlers["\(name)"].postMessage({ id, url: location.href, gone }); } catch (e) {} };
+              post(false);
+              addEventListener('pagehide', () => post(true));
+              addEventListener('pageshow', e => { if (e.persisted) post(false); });
+            })();
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world))
+    }
+}
+
+/// `do JavaScript "…" in tab [in frame "text"]`: runs the script as the
+/// body of an async function in the page (or the frame whose address has
+/// that text in it), so `return` gives the result and `await` works.
 /// Pages' Content Security Policies don't apply, as with Safari's.
 @objc(TwinkleDoJavaScriptCommand)
 final class DoJavaScriptCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let code = directParameter as? String ?? ""
+        let frameText = evaluatedArguments?["frame"] as? String
         nonisolated(unsafe) let command = self
         MainActor.assumeIsolated {
             guard let tab = evaluatedArguments?["tab"] as? Tab else {
@@ -178,24 +271,163 @@ final class DoJavaScriptCommand: NSScriptCommand {
                 return
             }
             guard Scripting.check(tab) else { return }
+            if let message = tab.scriptDialog?.fromScript {
+                Scripting.fail("The page is showing a dialog (\(message)), and runs nothing until it's answered: answer dialog true in the tab.",
+                               number: errAEEventFailed)
+                return
+            }
+            let wasUnloaded = tab.isUnloaded
+            guard let webView = tab.viewForDisplay() else {
+                Scripting.fail("The tab has no page.", number: errAEEventFailed)
+                return
+            }
+            if wasUnloaded {
+                Scripting.fail("The tab had been unloaded, idle, and is loading again: wait for it, then run the script.",
+                               number: errAEEventFailed)
+                return
+            }
+            var frame: WKFrameInfo?
+            if let frameText, !frameText.isEmpty {
+                guard let match = tab.scriptFrames.last(where: { $0.url.localizedCaseInsensitiveContains(frameText) }) else {
+                    let urls = tab.scriptFrames.map(\.url)
+                    Scripting.fail("No frame's address has \(frameText) in it. "
+                        + (urls.isEmpty ? "The page has no frames (or they loaded before AppleScript was allowed: reload it)."
+                                        : "Its frames: \(urls.joined(separator: ", "))."), number: errAEEventFailed)
+                    return
+                }
+                frame = match.frame
+            }
+            let call = ScriptCall(command)
+            tab.scriptCalls.append(call)
+            command.suspendExecution()
+            webView.callAsyncJavaScript(code, arguments: [:], in: frame, in: .page) { [weak tab] outcome in
+                tab?.scriptCalls.removeAll { $0 === call }
+                switch outcome {
+                case .success(let value):
+                    call.finish(Scripting.result(value))
+                case .failure(let error):
+                    let info = (error as NSError).userInfo
+                    let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                    call.fail("JavaScript error: \(message)")
+                }
+            }
+        }
+        return nil
+    }
+}
+
+/// `wait for tab [timeout 30]`: until the page has stopped loading and no
+/// navigation has started for half a second, so a load a click started
+/// just now counts. True then (or when the page shows a dialog), false
+/// at the timeout.
+/// Cocoa sends it to the tab (handleWaitScriptCommand:), which is the
+/// direct parameter.
+@objc(TwinkleWaitCommand)
+final class WaitCommand: NSScriptCommand {
+    static func run(_ command: NSScriptCommand, on tab: Tab) {
+        let timeout = (command.evaluatedArguments?["timeout"] as? NSNumber)?.doubleValue ?? 30
+        nonisolated(unsafe) let command = command
+        MainActor.assumeIsolated {
+            tab.markActive()
+            let start = Date()
+            command.suspendExecution()
+            Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak tab] timer in
+                MainActor.assumeIsolated {
+                    let now = Date()
+                    let result: Bool?
+                    if let tab, Scripting.isOpen(tab) {
+                        if tab.scriptDialog != nil {
+                            result = true
+                        } else if !tab.isLoading, now.timeIntervalSince(start) >= 0.5,
+                                  now.timeIntervalSince(tab.lastNavigationEvent) >= 0.5 {
+                            result = true
+                        } else {
+                            result = now.timeIntervalSince(start) >= timeout ? false : nil
+                        }
+                    } else {
+                        command.scriptErrorNumber = errAEEventFailed
+                        command.scriptErrorString = "The tab closed."
+                        result = false
+                    }
+                    guard let result else { return }
+                    timer.invalidate()
+                    command.resumeExecution(withResult: NSNumber(value: result))
+                }
+            }
+        }
+    }
+}
+
+/// `answer dialog true|false|"text" in tab`: OK, Cancel, or OK with that
+/// text, for the page's alert, confirm or prompt.
+@objc(TwinkleAnswerDialogCommand)
+final class AnswerDialogCommand: NSScriptCommand {
+    override func performDefaultImplementation() -> Any? {
+        let value = directParameter
+        MainActor.assumeIsolated {
+            guard let tab = evaluatedArguments?["tab"] as? Tab else {
+                Scripting.fail("Say which tab: answer dialog true in active tab of front window.", number: errAEParamMissed)
+                return
+            }
+            guard Scripting.check(tab) else { return }
+            guard let dialog = tab.scriptDialog else {
+                Scripting.fail("The page isn't showing a dialog.", number: errAEEventFailed)
+                return
+            }
+            tab.markActive()
+            // A direct parameter of type "any" comes as the descriptor itself.
+            switch value {
+            case let text as String: dialog.answer(true, text: text)
+            case let ok as NSNumber: dialog.answer(ok.boolValue, text: nil)
+            case let d as NSAppleEventDescriptor:
+                switch d.descriptorType {
+                case typeTrue, typeFalse, typeBoolean: dialog.answer(d.booleanValue, text: nil)
+                default: dialog.answer(true, text: d.stringValue)
+                }
+            default: dialog.answer(true, text: nil)
+            }
+        }
+        return nil
+    }
+}
+
+/// `screenshot tab`: what's on screen of the page, as base64 PNG text.
+/// Sent to the tab, like `wait for`.
+@objc(TwinkleScreenshotCommand)
+final class ScreenshotCommand: NSScriptCommand {
+    static func run(_ command: NSScriptCommand, on tab: Tab) {
+        nonisolated(unsafe) let command = command
+        MainActor.assumeIsolated {
+            guard Scripting.check(tab) else { return }
             guard let webView = tab.viewForDisplay() else {
                 Scripting.fail("The tab has no page.", number: errAEEventFailed)
                 return
             }
             command.suspendExecution()
-            webView.callAsyncJavaScript(code, arguments: [:], in: nil, in: .page) { outcome in
-                switch outcome {
-                case .success(let value):
-                    command.resumeExecution(withResult: Scripting.result(value))
-                case .failure(let error):
-                    let info = (error as NSError).userInfo
-                    let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+            Screenshot.take(webView) { png, problem in
+                if let png {
+                    command.resumeExecution(withResult: png.base64EncodedString())
+                } else {
                     command.scriptErrorNumber = errAEEventFailed
-                    command.scriptErrorString = "JavaScript error: \(message)"
+                    command.scriptErrorString = "No screenshot: \(problem ?? "WebKit gave no image")."
                     command.resumeExecution(withResult: nil)
                 }
             }
         }
-        return nil
+    }
+}
+
+/// WebKit paints a page for a snapshot even in a tab that isn't on
+/// screen, or with Twinkle hidden.
+@MainActor
+enum Screenshot {
+    static func take(_ webView: WKWebView, done: @escaping (Data?, String?) -> Void) {
+        webView.takeSnapshot(with: nil) { image, error in
+            guard let image, let tiff = image.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+                return done(nil, error?.localizedDescription)
+            }
+            done(png, nil)
+        }
     }
 }

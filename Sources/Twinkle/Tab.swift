@@ -123,6 +123,9 @@ protocol TabHost: AnyObject {
     func tab(_ tab: Tab, openIn container: UUID)
     /// The link under the pointer changed; nil when it's off a link.
     func tab(_ tab: Tab, hoversLink url: URL?)
+    /// The size a page is shown at, so one never shown (opened by a script)
+    /// still lays out as on screen.
+    var pageSize: NSSize { get }
 }
 
 /// One tab: a web view in one container. The web view is made on first
@@ -310,6 +313,25 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func markActive() { lastActive = Date() }
 
+    // MARK: AppleScript
+
+    /// `do JavaScript` calls still waiting for the page's answer. They fail
+    /// when the page goes, since WebKit keeps a page left behind (in its
+    /// back/forward cache) frozen, and its promise would never settle.
+    var scriptCalls: [ScriptCall] = []
+    /// When a navigation in the main frame last started, committed or
+    /// ended, so `wait for` can tell when the page has settled.
+    private(set) var lastNavigationEvent = Date.distantPast
+    /// The page's frames, as they announce themselves to Twinkle's
+    /// scripting world (ScriptFrames), in a container that allows AppleScript.
+    var scriptFrames: [(id: String, frame: WKFrameInfo, url: String, registered: Date)] = []
+
+    func failScriptCalls(_ reason: String) {
+        let calls = scriptCalls
+        scriptCalls = []
+        calls.forEach { $0.fail(reason) }
+    }
+
     /// Whether the tab may be unloaded: not loading, not playing or
     /// recording anything, and no half-filled form on the page.
     func canUnload(_ done: @escaping (Bool) -> Void) {
@@ -377,6 +399,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func load(_ url: URL) {
+        lastNavigationEvent = Date()
         clearTLSError()
         unloadedState = nil
         externalURL = nil
@@ -412,6 +435,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func close() {
+        failScriptCalls("The page closed before the script finished.")
+        scriptFrames = []
         let open = dialogs
         dialogs = []
         containerDialog = nil
@@ -458,7 +483,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         PageStyle.install(config.userContentController)
         FocusField.install(config.userContentController)
 
-        let webView = TwinkleWebView(frame: .zero, configuration: config)
+        let webView = TwinkleWebView(frame: NSRect(origin: .zero, size: host?.pageSize ?? .zero), configuration: config)
+        if AppState.shared.allowsAppleScript(containerID) {
+            ScriptFrames.install(config.userContentController, tab: self, webView: webView)
+        }
         let handlerName = "twinkleContextMenu_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
         let controller = config.userContentController
         controller.add(ContextMenuHandler(webView: webView), contentWorld: .defaultClient, name: handlerName)
@@ -549,6 +577,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
                  decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        if action.targetFrame?.isMainFrame == true { lastNavigationEvent = Date() }
         if #available(macOS 27, *), action.targetFrame?.isMainFrame == true {
             preferences.globalPrivacyControlEnabled = AppState.shared.settings.globalPrivacyControl
         }
@@ -803,6 +832,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        lastNavigationEvent = Date()
         fetchIcon()
     }
 
@@ -820,6 +850,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        lastNavigationEvent = Date()
+        scriptFrames.removeAll { $0.registered < lastNavigationEvent }
+        failScriptCalls("The page went to \(webView.url?.absoluteString ?? "another address") before the script finished. "
+            + "Run it without waiting for the page to change (setTimeout(() => el.click()); return), then wait for the tab.")
         if !errorPageLoading { upgrade = nil }
         // The error page commits at the failed address: not a visit.
         showingErrorPage = errorPageLoading
@@ -860,10 +894,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        lastNavigationEvent = Date()
         responseStatus = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        lastNavigationEvent = Date()
         let e = error as NSError
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
         if warnAfterFailedUpgrade(e, in: webView) { return }
@@ -871,10 +907,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        lastNavigationEvent = Date()
         showError(error, in: webView)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        failScriptCalls("The page crashed before the script finished; it's loading again.")
         webView.reload()
     }
 
@@ -1044,6 +1082,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// on screen, over this tab's page only.
     private var dialogs: [PageDialog] = []
     var dialogTitle: String? { dialogs.first?.title }
+    /// The page's own alert, confirm or prompt on screen, for AppleScript.
+    var scriptDialog: PageDialog? { dialogs.first.flatMap { $0.fromScript != nil ? $0 : nil } }
 
     /// What should have the keyboard when this tab is in front.
     var pageResponder: NSView? {
@@ -1087,6 +1127,13 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func show(_ dialog: PageDialog) {
+        // WebKit holds back a script's result while the page waits on its
+        // dialog, even a script that finished first, and the caller can't
+        // answer it while it waits for that result.
+        if let message = dialog.fromScript {
+            failScriptCalls("The page showed a dialog (\(message)) before the script's result came back, and holds it "
+                + "until the dialog is answered: answer dialog true (or false, or the text for a prompt) in the tab.")
+        }
         dialog.onFinish = { [weak self, weak dialog] in
             guard let self, let dialog else { return }
             self.dialogFinished(dialog)
