@@ -1619,10 +1619,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     // MARK: Session
 
-    func restoreSession(_ session: Session) {
+    /// `histories`: back/forward lists by tab id, for tabs whose lists
+    /// aren't on disk (a reopened window); the rest are read from disk.
+    func restoreSession(_ session: Session, histories: [UUID: Data] = [:]) {
         for saved in session.tabs {
             guard let url = URL(string: saved.url) else { continue }
-            let history = try? Data(contentsOf: Self.historyFolder.appendingPathComponent(saved.id.uuidString))
+            let history = histories[saved.id]
+                ?? (try? Data(contentsOf: Self.historyFolder.appendingPathComponent(saved.id.uuidString)))
             writtenHistories[saved.id] = history
             let tab = Tab(url: url, title: saved.title, container: saved.container, host: self, id: saved.id, history: history)
             // Restored where you left it, even if the site is assigned elsewhere.
@@ -1702,6 +1705,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         MainMenu.recentlyClosed.delegate = self
     }
 
+    /// What Reopen Closed Window brings back: every tab, temporary ones
+    /// too (each temporary container gets a new one on reopening), with
+    /// their back/forward lists, and where the window was.
+    func closedWindowState() -> ClosedWindow {
+        var saved: [SavedTab] = []
+        var selectedSaved = 0
+        var histories: [UUID: Data] = [:]
+        var temporary: Set<UUID> = []
+        for (i, tab) in tabs.enumerated() {
+            if i == selected { selectedSaved = saved.count }
+            guard let s = tab.saved else { continue }
+            saved.append(s)
+            histories[s.id] = tab.history
+            if let id = tab.containerID, AppState.shared.isTemporary(id) { temporary.insert(id) }
+        }
+        return ClosedWindow(session: Session(tabs: saved, selected: selectedSaved), histories: histories,
+                            temporaryContainers: temporary, frame: window?.frame)
+    }
+
     func prepareToClose() {
         let containers = Set(tabs.compactMap(\.containerID))
         for tab in tabs { tab.close() }
@@ -1712,6 +1734,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             AppState.shared.releaseTemporary(id)
         }
     }
+}
+
+/// A closed window, kept for Reopen Closed Window.
+struct ClosedWindow {
+    var session: Session
+    var histories: [UUID: Data]
+    var temporaryContainers: Set<UUID>
+    var frame: NSRect?
 }
 
 /// A row in the tab list: the favicon, the title, a spinner.

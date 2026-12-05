@@ -7,6 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// Links opened from other apps before the window exists.
     private var pendingURLs: [URL] = []
     private var terminating = false
+    /// Most recent last, for Reopen Closed Window. Only while Twinkle runs:
+    /// closing the last window quits it.
+    private var closedWindows: [ClosedWindow] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = AppState.shared
@@ -96,6 +99,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         saveSessions()
     }
 
+    /// Brings back the most recently closed window, its tabs in their
+    /// containers with their back/forward lists, where it was.
+    @objc func reopenClosedWindow(_ sender: Any?) {
+        guard var closed = closedWindows.popLast() else { return }
+        // A closed temporary container's data is gone; a new one stands in.
+        var replacements: [UUID: UUID] = [:]
+        for id in closed.temporaryContainers where AppState.shared.container(id) == nil {
+            replacements[id] = AppState.shared.newTemporaryContainer().id
+        }
+        for i in closed.session.tabs.indices {
+            if let id = closed.session.tabs[i].container, let new = replacements[id] {
+                closed.session.tabs[i].container = new
+            }
+        }
+        let controller = makeWindow(session: closed.session, restoreFrame: false, histories: closed.histories)
+        if let frame = closed.frame { controller.window?.setFrame(frame, display: false) }
+        controller.showWindow(nil)
+        NSApp.activate()
+        saveSessions()
+    }
+
     @objc func moveTabToNewWindow(_ sender: Any?) {
         guard let source = activeController, let tab = source.takeCurrentTab() else { return }
         let destination = makeWindow(session: Session(tabs: [], selected: 0), restoreFrame: false)
@@ -176,6 +200,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         switch item.action {
         case #selector(moveTabToNewWindow(_:)), #selector(moveTabToWindow(_:)):
             return activeController?.current != nil
+        case #selector(reopenClosedWindow(_:)):
+            return !closedWindows.isEmpty
         default:
             return true
         }
@@ -268,7 +294,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             ?? controllers.first
     }
 
-    private func makeWindow(session: Session, restoreFrame: Bool) -> BrowserWindowController {
+    private func makeWindow(session: Session, restoreFrame: Bool,
+                            histories: [UUID: Data] = [:]) -> BrowserWindowController {
         let controller = BrowserWindowController(restoreFrame: restoreFrame)
         controller.sessionDidChange = { [weak self] in self?.saveSessions() }
         controller.willClose = { [weak self, weak controller] in
@@ -276,12 +303,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             guard !terminating else { return }
             let remaining = controllers.filter { $0 !== controller }
             if !remaining.isEmpty {
+                let closed = controller.closedWindowState()
+                if !closed.session.tabs.isEmpty {
+                    closedWindows.append(closed)
+                    if closedWindows.count > 20 { closedWindows.removeFirst() }
+                }
                 controllers = remaining
                 controller.prepareToClose()
             }
             saveSessions()
         }
-        controller.restoreSession(session)
+        controller.restoreSession(session, histories: histories)
         controllers.append(controller)
         return controller
     }
