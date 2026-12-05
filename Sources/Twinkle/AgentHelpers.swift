@@ -156,7 +156,8 @@ enum AgentHelpers {
             // A product card links to its page from the picture, the title
             // and the price: list it once, by its best name, and keep the
             // rest's text.
-            const href = r === 'link' && el.href.split('#')[0];
+            // role="link" on a span or div has no href.
+            const href = r === 'link' && typeof el.href === 'string' && el.href.split('#')[0];
             const earlier = href && (links.get(href) || links.get('name:' + nm));
             if (earlier && lines.length - earlier.line <= 12) {
               if (!earlier.named && nm) {
@@ -172,7 +173,7 @@ enum AgentHelpers {
             now.push(n);
             const fresh = snapshots > 0 && !seen.has(el) ? '*' : '';
             const named = !!nm;
-            if (!nm && r === 'link') { const u = new URL(el.href, location.href); nm = cut((u.host === location.host ? '' : u.host) + u.pathname, 60); }
+            if (!nm && href) { const u = new URL(el.href, location.href); nm = cut((u.host === location.host ? '' : u.host) + u.pathname, 60); }
             if (href) {
               const at = { line: lines.length, n, named, name: nm };
               links.set(href, at);
