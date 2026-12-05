@@ -161,7 +161,7 @@ A window exposes `tabs` and `active tab`, with tab properties `id`, `URL`, `titl
 tell application "Twinkle" to get {URL, title} of active tab of front window
 ```
 
-Everything else (opening tabs, setting a tab's `URL`, `close`, `do JavaScript`, `answer dialog`, `screenshot`) works only in containers with `"appleScriptEnabled": true` in settings.json, and in temporary containers a script made. A script can't touch your other containers' pages or cookies, and sites assigned to other containers don't pull its tabs out.
+Everything else (opening tabs, setting a tab's `URL`, `close`, `do JavaScript`, `snapshot`, `answer dialog`, `screenshot`) works only in containers with `"appleScriptEnabled": true` in settings.json, and in temporary containers a script made. A script can't touch your other containers' pages or cookies, and sites assigned to other containers don't pull its tabs out.
 
 ```applescript
 tell application "Twinkle"
@@ -170,16 +170,19 @@ tell application "Twinkle"
   do JavaScript "return document.title" in t             -- an async function body: return, await
   set URL of t to "https://example.net"
   wait for t                                              -- true once loaded, false after 30 s
-  do JavaScript "setTimeout(() => document.querySelector('a').click()); return" in t
+  snapshot t                                              -- the page as text, [1] link "More information…"
+  do JavaScript "return twinkle.click(1)" in t
   wait for t timeout 10
-  set png to screenshot t                                 -- base64 PNG text
+  set png to screenshot t with marks                      -- base64 PNG text, the snapshot's numbers drawn on
   close t
 end tell
 ```
 
 `search "query"` (optionally `limit 10`; default 30) searches bookmarks and history as the address bar does, best first, and gives each page's `title`, `URL` and whether it's `bookmarked`. Like reading tabs, it's allowed for any script macOS lets in.
 
-`new tab` opens in the background (requiring a full URL with scheme); pass `in container` an AppleScript-enabled container name (case-insensitive) or a script-created temporary container name (like `"Temporary 2"`, from `container of t`) to share its cookies. `do JavaScript` runs in the page and returns text, numbers and booleans as they are, anything else as JSON text; pages' Content Security Policies don't apply. Page sizes are the window's, even for a tab never shown.
+`new tab` opens in the background (requiring a full URL with scheme); pass `in container` an AppleScript-enabled container name (case-insensitive) or a script-created temporary container name (like `"Temporary 2"`, from `container of t`) to share its cookies. `do JavaScript` returns text, numbers and booleans as they are, anything else as JSON text; pages' Content Security Policies don't apply. It runs in Twinkle's own script world: the page's DOM, but none of the page's JavaScript, so the page can't see it or change the built-ins it uses. Add `with page world` to run in the page's world instead, to reach the page's own variables. Page sizes are the window's, even for a tab never shown.
+
+`agent guide` gives an agent all it needs to drive Twinkle, in Markdown; the dictionary points agents to it. `snapshot t` gives the page as text for an agent to read: `[12] button "Add to cart"` (role, name, state) for each thing to act on, plain lines for text, `#` lines for headings, and `*` after the number for what's new since the last snapshot of the page. It covers what's near the screen; `with all` for the whole page, `in frame` for a frame. An Amazon search page is about 7 KB of snapshot, against 1.5 MB of HTML. In Twinkle's world, `do JavaScript` has `twinkle.click(n)`, `fill(n, text)`, `select(n, option)`, `press(key, n)`, `scroll(where)`, `read(n)` and `el(n)` for the snapshot's numbers, which only that world knows. `click` clicks after returning, so a click that loads another page doesn't fail the script, and `fill` types as the editor does, which frameworks like React pick up.
 
 `do JavaScript` fails, not hangs, if the page goes away before the script returns: to click something that loads another page, click in a `setTimeout` and return, then `wait for` the tab. `wait for` returns once the page has loaded and no other load has started for half a second, so a load a click started just now counts; give it a `timeout` in seconds (default 30) and it returns false when that runs out.
 
@@ -187,7 +190,7 @@ A page's alert, confirm or prompt holds back every script's result until it's an
 
 `frames of t` lists the addresses of the page's frames, and `do JavaScript "…" in t in frame "pay.example"` runs in the latest frame whose address has that text in it, even a frame from another site, out of the page's own reach. Frames announce themselves as they load, so a page loaded before its container allowed AppleScript needs a reload first.
 
-`screenshot t` gives what's on screen of the page as a PNG in base64 text (`osascript … | base64 -d > page.png`), even for a tab in the background or with Twinkle hidden.
+`screenshot t` gives what's on screen of the page as a PNG in base64 text (`osascript … | base64 -d > page.png`), even for a tab in the background or with Twinkle hidden. `with marks` draws the last snapshot's numbers on it, on the image only, never on the page.
 
 A script-made tab unloads when idle like any other (each script command counts as use); `do JavaScript` on one that has unloaded fails and starts it loading again, so `wait for` it and run the script again.
 

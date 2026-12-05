@@ -8,7 +8,7 @@
 <dictionary title="Twinkle Terminology" xmlns:xi="http://www.w3.org/2003/XInclude">
 	<xi:include href="file:///System/Library/ScriptingDefinitions/CocoaStandard.sdef" xpointer="xpointer(/dictionary/suite)"/>
 
-	<suite name="Twinkle Suite" code="Twnk" description="Tabs, and scripting pages in containers that allow it.">
+	<suite name="Twinkle Suite" code="Twnk" description="Tabs, and scripting pages in containers that allow it. Agents: start with the agent guide command, which says how to drive Twinkle.">
 		<class-extension extends="window" description="A Twinkle window.">
 			<element type="tab" access="r">
 				<cocoa key="scriptTabs"/>
@@ -51,6 +51,9 @@
 			<responds-to command="wait for">
 				<cocoa method="handleWaitScriptCommand:"/>
 			</responds-to>
+			<responds-to command="snapshot">
+				<cocoa method="handleSnapshotScriptCommand:"/>
+			</responds-to>
 			<responds-to command="screenshot">
 				<cocoa method="handleScreenshotScriptCommand:"/>
 			</responds-to>
@@ -88,7 +91,7 @@
 			<result type="tab"/>
 		</command>
 
-		<command name="do JavaScript" code="TwnkDoJS" description="Runs JavaScript in a tab's page, as the body of an async function: return the result; await works. Only in a container that allows AppleScript.">
+		<command name="do JavaScript" code="TwnkDoJS" description="Runs JavaScript in a tab's page, as the body of an async function: return the result; await works. It runs in Twinkle's own script world, out of the page's sight, where twinkle.click(n), fill(n, text), select(n, option), press(key, n), scroll(where), read(n) and el(n) act on the numbers snapshot gives (see agent guide). Only in a container that allows AppleScript.">
 			<cocoa class="TwinkleDoJavaScriptCommand"/>
 			<direct-parameter type="text" description="The script."/>
 			<parameter name="in" code="Ttab" type="tab" description="The tab.">
@@ -97,7 +100,27 @@
 			<parameter name="in frame" code="Tfrm" type="text" optional="yes" description="Run it in the frame whose address has this text in it (see frames), not the page.">
 				<cocoa key="frame"/>
 			</parameter>
+			<parameter name="page world" code="Tpgw" type="boolean" optional="yes" description="Run in the page's own world, to reach its variables, without the twinkle helpers.">
+				<cocoa key="pageWorld"/>
+			</parameter>
 			<result type="any" description="Text, a number, a boolean, or JSON text for anything else. Fails if the page goes away or shows a dialog first."/>
+		</command>
+
+		<command name="agent guide" code="TwnkGuid" description="How to drive Twinkle: read this first.">
+			<cocoa class="TwinkleAgentGuideCommand"/>
+			<result type="text" description="The guide, in Markdown."/>
+		</command>
+
+		<command name="snapshot" code="TwnkSnap" description="The tab's page as text, to read and act on: [12] button &quot;Add to cart&quot; for each thing that can be acted on (role, name, state; * when new since the last snapshot), plain lines for text, # for headings. Act with do JavaScript &quot;return twinkle.click(12)&quot;. Only in a container that allows AppleScript.">
+			<cocoa class="TwinkleSnapshotCommand"/>
+			<direct-parameter type="tab" description="The tab."/>
+			<parameter name="in frame" code="Tfrm" type="text" optional="yes" description="The frame whose address has this text in it (see frames), not the page.">
+				<cocoa key="frame"/>
+			</parameter>
+			<parameter name="all" code="Tall" type="boolean" optional="yes" description="The whole page, not just what's near the screen.">
+				<cocoa key="all"/>
+			</parameter>
+			<result type="text"/>
 		</command>
 
 		<command name="wait for" code="TwnkWait" description="Waits until the tab's page has loaded and no new load has started for half a second, so a load a click just started counts.">
@@ -120,6 +143,9 @@
 		<command name="screenshot" code="TwnkShot" description="What's on screen of the tab's page, even in the background. Only in a container that allows AppleScript.">
 			<cocoa class="TwinkleScreenshotCommand"/>
 			<direct-parameter type="tab" description="The tab."/>
+			<parameter name="marks" code="Tmrk" type="boolean" optional="yes" description="Draw the last snapshot's numbers on it.">
+				<cocoa key="marks"/>
+			</parameter>
 			<result type="text" description="A PNG image, as base64 text."/>
 		</command>
 	</suite>

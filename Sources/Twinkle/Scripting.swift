@@ -121,6 +121,11 @@ extension Tab {
         return nil
     }
 
+    @objc func handleSnapshotScriptCommand(_ command: NSScriptCommand) -> Any? {
+        SnapshotCommand.run(command, on: self)
+        return nil
+    }
+
     @objc func handleScreenshotScriptCommand(_ command: NSScriptCommand) -> Any? {
         ScreenshotCommand.run(command, on: self)
         return nil
@@ -195,7 +200,7 @@ final class ScriptCall {
 
     init(_ command: NSScriptCommand) { self.command = command }
 
-    func finish(_ result: NSAppleEventDescriptor?) {
+    func finish(_ result: Any?) {
         guard let command else { return }
         self.command = nil
         command.resumeExecution(withResult: result)
@@ -255,65 +260,104 @@ enum ScriptFrames {
     }
 }
 
-/// `do JavaScript "…" in tab [in frame "text"]`: runs the script as the
-/// body of an async function in the page (or the frame whose address has
-/// that text in it), so `return` gives the result and `await` works.
-/// Pages' Content Security Policies don't apply, as with Safari's.
+extension Scripting {
+    /// Runs `code` as the body of an async function in the tab's page (or
+    /// the frame whose address has `frameText` in it) for `command`, which
+    /// waits meanwhile. In Twinkle's own script world, after the `twinkle`
+    /// helpers, unless `pageWorld`. `then` gets the result, and finishes
+    /// the call; errors fail the command.
+    static func evaluate(_ code: String, in tab: Tab, frame frameText: String?, pageWorld: Bool = false,
+                         command: NSScriptCommand, then: @escaping (Any?, ScriptCall) -> Void) {
+        guard check(tab) else { return }
+        if let message = tab.scriptDialog?.fromScript {
+            fail("The page is showing a dialog (\(message)), and runs nothing until it's answered: answer dialog true in the tab.",
+                 number: errAEEventFailed)
+            return
+        }
+        let wasUnloaded = tab.isUnloaded
+        guard let webView = tab.viewForDisplay() else {
+            fail("The tab has no page.", number: errAEEventFailed)
+            return
+        }
+        if wasUnloaded {
+            fail("The tab had been unloaded, idle, and is loading again: wait for it, then run the script.", number: errAEEventFailed)
+            return
+        }
+        var frame: WKFrameInfo?
+        if let frameText, !frameText.isEmpty {
+            guard let match = tab.scriptFrames.last(where: { $0.url.localizedCaseInsensitiveContains(frameText) }) else {
+                let urls = tab.scriptFrames.map(\.url)
+                fail("No frame's address has \(frameText) in it. "
+                    + (urls.isEmpty ? "The page has no frames (or they loaded before AppleScript was allowed: reload it)."
+                                    : "Its frames: \(urls.joined(separator: ", "))."), number: errAEEventFailed)
+                return
+            }
+            frame = match.frame
+        }
+        let call = ScriptCall(command)
+        tab.scriptCalls.append(call)
+        command.suspendExecution()
+        let body = pageWorld ? code : AgentHelpers.prelude + code
+        webView.callAsyncJavaScript(body, arguments: [:], in: frame, in: pageWorld ? .page : ScriptFrames.world) { [weak tab] outcome in
+            tab?.scriptCalls.removeAll { $0 === call }
+            switch outcome {
+            case .success(let value):
+                then(value, call)
+            case .failure(let error):
+                let info = (error as NSError).userInfo
+                let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                call.fail("JavaScript error: \(message)")
+            }
+        }
+    }
+}
+
+/// `do JavaScript "…" in tab [in frame "text"] [with page world]`: runs the
+/// script as the body of an async function, so `return` gives the result
+/// and `await` works. In Twinkle's own script world, with the `twinkle`
+/// helpers (AgentHelpers), unless `page world`. Pages' Content Security
+/// Policies don't apply, as with Safari's.
 @objc(TwinkleDoJavaScriptCommand)
 final class DoJavaScriptCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let code = directParameter as? String ?? ""
         let frameText = evaluatedArguments?["frame"] as? String
+        let pageWorld = (evaluatedArguments?["pageWorld"] as? NSNumber)?.boolValue ?? false
         nonisolated(unsafe) let command = self
         MainActor.assumeIsolated {
             guard let tab = evaluatedArguments?["tab"] as? Tab else {
                 Scripting.fail("Say which tab: do JavaScript \"…\" in active tab of front window.", number: errAEParamMissed)
                 return
             }
-            guard Scripting.check(tab) else { return }
-            if let message = tab.scriptDialog?.fromScript {
-                Scripting.fail("The page is showing a dialog (\(message)), and runs nothing until it's answered: answer dialog true in the tab.",
-                               number: errAEEventFailed)
-                return
-            }
-            let wasUnloaded = tab.isUnloaded
-            guard let webView = tab.viewForDisplay() else {
-                Scripting.fail("The tab has no page.", number: errAEEventFailed)
-                return
-            }
-            if wasUnloaded {
-                Scripting.fail("The tab had been unloaded, idle, and is loading again: wait for it, then run the script.",
-                               number: errAEEventFailed)
-                return
-            }
-            var frame: WKFrameInfo?
-            if let frameText, !frameText.isEmpty {
-                guard let match = tab.scriptFrames.last(where: { $0.url.localizedCaseInsensitiveContains(frameText) }) else {
-                    let urls = tab.scriptFrames.map(\.url)
-                    Scripting.fail("No frame's address has \(frameText) in it. "
-                        + (urls.isEmpty ? "The page has no frames (or they loaded before AppleScript was allowed: reload it)."
-                                        : "Its frames: \(urls.joined(separator: ", "))."), number: errAEEventFailed)
-                    return
-                }
-                frame = match.frame
-            }
-            let call = ScriptCall(command)
-            tab.scriptCalls.append(call)
-            command.suspendExecution()
-            webView.callAsyncJavaScript(code, arguments: [:], in: frame, in: .page) { [weak tab] outcome in
-                tab?.scriptCalls.removeAll { $0 === call }
-                switch outcome {
-                case .success(let value):
-                    call.finish(Scripting.result(value))
-                case .failure(let error):
-                    let info = (error as NSError).userInfo
-                    let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
-                    call.fail("JavaScript error: \(message)")
-                }
+            Scripting.evaluate(code, in: tab, frame: frameText, pageWorld: pageWorld, command: command) { value, call in
+                call.finish(Scripting.result(value))
             }
         }
         return nil
     }
+}
+
+/// `snapshot tab [in frame "text"] [with all]`: the page as text, numbering
+/// what can be acted on (AgentHelpers). Sent to the tab, like `wait for`.
+@objc(TwinkleSnapshotCommand)
+final class SnapshotCommand: NSScriptCommand {
+    static func run(_ command: NSScriptCommand, on tab: Tab) {
+        let frameText = command.evaluatedArguments?["frame"] as? String
+        let all = (command.evaluatedArguments?["all"] as? NSNumber)?.boolValue ?? false
+        nonisolated(unsafe) let command = command
+        MainActor.assumeIsolated {
+            Scripting.evaluate("return twinkle.snapshot({ all: \(all) })", in: tab, frame: frameText, command: command) { value, call in
+                call.finish(value as? String ?? "")
+            }
+        }
+    }
+}
+
+/// `agent guide`: how to drive Twinkle, for an agent exploring its
+/// dictionary.
+@objc(TwinkleAgentGuideCommand)
+final class AgentGuideCommand: NSScriptCommand {
+    override func performDefaultImplementation() -> Any? { AgentHelpers.guide }
 }
 
 /// `wait for tab [timeout 30]`: until the page has stopped loading and no
@@ -392,26 +436,37 @@ final class AnswerDialogCommand: NSScriptCommand {
 }
 
 /// `screenshot tab`: what's on screen of the page, as base64 PNG text.
-/// Sent to the tab, like `wait for`.
+/// `screenshot tab [with marks]`. Sent to the tab, like `wait for`. The
+/// marks are drawn on the image here, never on the page.
 @objc(TwinkleScreenshotCommand)
 final class ScreenshotCommand: NSScriptCommand {
     static func run(_ command: NSScriptCommand, on tab: Tab) {
+        let marked = (command.evaluatedArguments?["marks"] as? NSNumber)?.boolValue ?? false
         nonisolated(unsafe) let command = command
         MainActor.assumeIsolated {
-            guard Scripting.check(tab) else { return }
-            guard let webView = tab.viewForDisplay() else {
-                Scripting.fail("The tab has no page.", number: errAEEventFailed)
-                return
-            }
-            command.suspendExecution()
-            Screenshot.take(webView) { png, problem in
-                if let png {
-                    command.resumeExecution(withResult: png.base64EncodedString())
-                } else {
-                    command.scriptErrorNumber = errAEEventFailed
-                    command.scriptErrorString = "No screenshot: \(problem ?? "WebKit gave no image")."
-                    command.resumeExecution(withResult: nil)
+            let shoot: (ScriptCall?, [String: Any]?) -> Void = { call, marks in
+                guard let webView = tab.webView else { return }
+                Screenshot.take(webView, marks: marks) { png, problem in
+                    let call = call ?? ScriptCall(command)
+                    if let png {
+                        call.finish(png.base64EncodedString())
+                    } else {
+                        call.fail("No screenshot: \(problem ?? "WebKit gave no image").")
+                    }
                 }
+            }
+            if marked {
+                Scripting.evaluate("return twinkle.marks()", in: tab, frame: nil, command: command) { value, call in
+                    shoot(call, value as? [String: Any])
+                }
+            } else {
+                guard Scripting.check(tab) else { return }
+                guard tab.viewForDisplay() != nil else {
+                    Scripting.fail("The tab has no page.", number: errAEEventFailed)
+                    return
+                }
+                command.suspendExecution()
+                shoot(nil, nil)
             }
         }
     }
@@ -421,13 +476,48 @@ final class ScreenshotCommand: NSScriptCommand {
 /// screen, or with Twinkle hidden.
 @MainActor
 enum Screenshot {
-    static func take(_ webView: WKWebView, done: @escaping (Data?, String?) -> Void) {
+    /// `marks`: from twinkle.marks(), `width` (the page's, in CSS pixels)
+    /// and `marks`, [number, x, y, width, height] each.
+    static func take(_ webView: WKWebView, marks: [String: Any]? = nil, done: @escaping (Data?, String?) -> Void) {
         webView.takeSnapshot(with: nil) { image, error in
-            guard let image, let tiff = image.tiffRepresentation,
-                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+            guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 return done(nil, error?.localizedDescription)
             }
-            done(png, nil)
+            let rep = NSBitmapImageRep(cgImage: cg)
+            if let marks, let width = (marks["width"] as? NSNumber)?.doubleValue, width > 0,
+               let list = marks["marks"] as? [[NSNumber]] {
+                draw(list.map { $0.map(\.doubleValue) }, on: rep, scale: Double(rep.pixelsWide) / width)
+            }
+            done(rep.representation(using: .png, properties: [:]), nil)
         }
+    }
+
+    /// A box round each element, and its number in a tag at its top left.
+    private static func draw(_ marks: [[Double]], on rep: NSBitmapImageRep, scale: Double) {
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let height = Double(rep.pixelsHigh)
+        let font = NSFont.boldSystemFont(ofSize: 11 * scale)
+        let colors: [NSColor] = [.systemRed, .systemBlue, .systemGreen, .systemOrange, .systemPurple, .systemPink, .systemTeal]
+        for mark in marks where mark.count == 5 {
+            let color = colors[Int(mark[0]) % colors.count]
+            // Bitmap coordinates start at the bottom left.
+            let box = NSRect(x: mark[1] * scale, y: height - (mark[2] + mark[4]) * scale, width: mark[3] * scale, height: mark[4] * scale)
+            color.setStroke()
+            let outline = NSBezierPath(rect: box.insetBy(dx: scale / 2, dy: scale / 2))
+            outline.lineWidth = scale
+            outline.stroke()
+            let text = NSAttributedString(string: "\(Int(mark[0]))", attributes: [.font: font, .foregroundColor: NSColor.white])
+            let size = text.size()
+            // Just above the box, so it doesn't hide what's in it; inside
+            // at the top of the image.
+            var tag = NSRect(x: box.minX, y: box.maxY, width: size.width + 4 * scale, height: size.height)
+            if tag.maxY > height { tag.origin.y = box.maxY - size.height }
+            color.setFill()
+            NSBezierPath(roundedRect: tag, xRadius: 2 * scale, yRadius: 2 * scale).fill()
+            text.draw(at: NSPoint(x: tag.minX + 2 * scale, y: tag.minY))
+        }
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
