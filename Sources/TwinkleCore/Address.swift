@@ -28,7 +28,10 @@ public enum Address {
     public static func search(_ query: String) -> URL? {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&+=?#/;")
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? query
+        // Spaces as `+`, the form encoding DuckDuckGo itself uses; a literal
+        // `+` is already `%2B`, since it's not in `allowed`.
+        let encoded = (query.addingPercentEncoding(withAllowedCharacters: allowed) ?? query)
+            .replacingOccurrences(of: "%20", with: "+")
         return URL(string: searchURL.replacingOccurrences(of: "%s", with: encoded))
     }
 

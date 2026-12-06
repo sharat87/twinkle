@@ -29,13 +29,14 @@ import CommonCrypto
 
     @Test func searchEncoding() {
         let url = Address.resolve("a&b c")
-        #expect(url?.absoluteString == "https://duckduckgo.com/?q=a%26b%20c")
+        #expect(url?.absoluteString == "https://duckduckgo.com/?q=a%26b+c")
+        #expect(Address.resolve("what is 2+2?")?.absoluteString == "https://duckduckgo.com/?q=what+is+2%2B2%3F")
     }
 
     @Test func noSearchPrefixes() {
         // DuckDuckGo's own !bangs do this; Twinkle passes them through.
         #expect(Address.parse("!g swift concurrency")
-            == .search(url: URL(string: "https://duckduckgo.com/?q=!g%20swift%20concurrency")!, query: "!g swift concurrency"))
+            == .search(url: URL(string: "https://duckduckgo.com/?q=!g+swift+concurrency")!, query: "!g swift concurrency"))
     }
 
     @Test func samePage() {
