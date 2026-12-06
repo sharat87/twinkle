@@ -27,5 +27,12 @@ let package = Package(
             dependencies: ["TwinkleCore"],
             path: "Tests/TwinkleCoreTests"
         ),
+        // External stdio MCP bridge that drives Twinkle strictly via AppleScript
+        // (osascript), so macOS TCC Automation permissions stay enforced per caller.
+        .executableTarget(
+            name: "twinkle-mcp",
+            path: "Sources/TwinkleMCP",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
