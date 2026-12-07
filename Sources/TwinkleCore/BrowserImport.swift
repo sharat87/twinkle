@@ -42,13 +42,28 @@ public struct BrowserCookie: Equatable, Sendable {
 public struct Bookmark: Codable, Equatable, Sendable {
     public var title: String
     public var url: String
+    /// Name of the container the bookmark opens in, or
+    /// `Domains.noContainer` for no container. Missing: wherever the
+    /// address would open anyway.
+    public var container: String?
 
-    public init(title: String, url: String) {
+    public init(title: String, url: String, container: String? = nil) {
         self.title = title
         self.url = url
+        self.container = container
     }
 
     public static let file = "bookmarks.json"
+
+    /// The container this bookmark opens in (`.some(nil)`: no container).
+    /// nil when it doesn't say, or names a container that doesn't exist.
+    public func target(in containers: [Container]) -> Container?? {
+        guard let name = container?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
+        if Domains.isNoContainer(name) { return .some(nil) }
+        let match = containers.first { $0.name == name }
+            ?? containers.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        return match.map { .some($0) }
+    }
 }
 
 func isWebAddress(_ url: String) -> Bool {

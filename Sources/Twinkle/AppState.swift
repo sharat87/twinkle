@@ -410,6 +410,16 @@ final class AppState {
         return index
     }
 
+    /// The container the bookmark for `url` opens in (`.some(nil)`: no
+    /// container); nil when there's no such bookmark or it doesn't name one.
+    func bookmarkContainer(for url: URL) -> UUID?? {
+        loadBookmarks()
+        let keys = [url.absoluteString, url.absoluteString + "/"]
+        guard let bookmark = bookmarks.first(where: { keys.contains($0.url) }),
+              let target = bookmark.target(in: containers) else { return nil }
+        return .some(target?.id)
+    }
+
     /// Adds bookmarks not already there; returns how many were new.
     func addBookmarks(_ new: [Bookmark]) throws -> Int {
         loadBookmarks()

@@ -933,9 +933,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         s.tabs = { [unowned self] in tabs }
         s.current = { [unowned self] in current }
         s.open = { [unowned self] url, newTab in
-            if newTab || current == nil {
+            let bookmarked = AppState.shared.bookmarkContainer(for: url)
+            if case .some(let container) = bookmarked,
+               newTab || current == nil || current?.containerID != container {
+                // A bookmark that names its container opens there, whatever
+                // the site's assignment says; in place of an empty tab.
+                let replaced = newTab ? nil : current.flatMap { $0.url == nil ? index(of: $0) : nil }
+                openTab(url: url, container: container, at: selected + 1, exempt: true)
+                if let replaced { closeTab(at: replaced); select(replaced) }
+            } else if newTab || current == nil {
                 openTab(url: url, container: current?.containerID, at: selected + 1)
             } else if let tab = current {
+                if bookmarked != nil, let assignment = AppState.shared.assignment(forHost: url.host()),
+                   assignment.container?.id != tab.containerID {
+                    tab.exemptSite = assignment.site
+                }
                 tab.load(url)
                 select(selected)
                 window?.makeFirstResponder(tab.pageResponder)

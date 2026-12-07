@@ -496,6 +496,27 @@ import CommonCrypto
     }
 }
 
+@Suite struct BookmarkContainerTests {
+    let personal = Container(name: "Personal", color: "#3B82F6")
+
+    @Test func findsTheNamedContainer() throws {
+        #expect(Bookmark(title: "", url: "https://a.com/").target(in: [personal]) == nil)
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "Personal").target(in: [personal]) == .some(personal))
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "personal").target(in: [personal]) == .some(personal))
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "None").target(in: [personal]) == .some(nil))
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "Work").target(in: [personal]) == nil)
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "").target(in: [personal]) == nil)
+    }
+
+    @Test func readsAndWritesTheField() throws {
+        let json = #"[{"title": "A", "url": "https://a.com/", "container": "Personal"}, {"title": "B", "url": "https://b.com/"}]"#
+        let bookmarks = try JSONDecoder().decode([Bookmark].self, from: Data(json.utf8))
+        #expect(bookmarks == [Bookmark(title: "A", url: "https://a.com/", container: "Personal"), Bookmark(title: "B", url: "https://b.com/")])
+        let written = String(decoding: try JSONEncoder().encode([bookmarks[1]]), as: UTF8.self)
+        #expect(!written.contains("container"))
+    }
+}
+
 @Suite struct ZoomTests {
     @Test func steps() {
         #expect(Zoom.step(from: 1, in: true) == 1.1)

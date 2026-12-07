@@ -118,6 +118,14 @@ File › Import from Chrome… does the same from a Chrome profile (it asks whic
 
 History › Import Bookmarks… reads the HTML bookmarks file every browser exports (folders are flattened), and History › Export Bookmarks… writes `bookmarks.json` out as one, for other browsers to import.
 
+A bookmark can name the container it opens in, which wins over the site's own `container` in `domains` (`"none"` for no container):
+
+```json
+[{"title": "Work mail", "url": "https://mail.google.com/", "container": "Work"}]
+```
+
+Picking it in the address bar (or typing its exact address) opens it in that container: in the current tab if that's already the container, or else in a new tab next to it (in place of an empty one). The tab then keeps that site in its container. An unknown container name is ignored.
+
 Running it again only adds what's new.
 
 ### The address bar
