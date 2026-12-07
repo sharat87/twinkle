@@ -1222,23 +1222,34 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     /// A link from another app switches to a tab already showing it, like
     /// Safari, the current tab first; otherwise it opens in a new tab. A
     /// sign-in link asks for its container first, unless its site has one.
+    /// Opens a link from another app (Alfred, say): in its bookmark's
+    /// container if it's a bookmark that names one, else where its site is
+    /// assigned. A tab already showing it (in that container) comes forward.
     func open(_ url: URL) {
-        if Address.isSignIn(url), !AppState.shared.containers.isEmpty,
+        let bookmarked = AppState.shared.bookmarkContainer(for: url)
+        if bookmarked == nil, Address.isSignIn(url), !AppState.shared.containers.isEmpty,
            AppState.shared.assignment(forHost: url.host()) == nil {
             return openExternal(url, asking: true)
         }
-        let match = { (tab: Tab) in tab.url.map { Address.samePage($0, url) } ?? false }
+        let match = { (tab: Tab) in
+            (bookmarked.map { tab.containerID == $0 } ?? true) && (tab.url.map { Address.samePage($0, url) } ?? false)
+        }
         if let tab = current, match(tab) {
             select(selected)
         } else if let i = tabs.firstIndex(where: match) {
             select(i)
         } else {
-            openExternal(url, asking: false)
+            openExternal(url, asking: false, in: bookmarked)
         }
     }
 
-    private func openExternal(_ url: URL, asking: Bool) {
-        let tab = openTab(url: url, container: nil, select: false)
+    /// `bookmarked`: the container a bookmark puts it in, over the site's.
+    private func openExternal(_ url: URL, asking: Bool, in bookmarked: UUID?? = nil) {
+        let tab = if case .some(let container) = bookmarked {
+            openTab(url: url, container: container, select: false, exempt: true)
+        } else {
+            openTab(url: url, container: nil, select: false)
+        }
         tab.externalURL = url
         tab.asksContainer = asking
         if let i = index(of: tab) { select(i) }

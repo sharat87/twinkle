@@ -124,7 +124,7 @@ A bookmark can name the container it opens in, which wins over the site's own `c
 [{"title": "Work mail", "url": "https://mail.google.com/", "container": "Work"}]
 ```
 
-Picking it in the address bar (or typing its exact address) opens it in that container: in the current tab if that's already the container, or else in a new tab next to it (in place of an empty one). The tab then keeps that site in its container. An unknown container name is ignored.
+Picking it in the address bar (or typing its exact address) opens it in that container: in the current tab if that's already the container, or else in a new tab next to it (in place of an empty one). The tab then keeps that site in its container. Links to it from other apps (Alfred included) open there too, or bring forward a tab already showing it in that container. An unknown container name is ignored.
 
 Running it again only adds what's new.
 
