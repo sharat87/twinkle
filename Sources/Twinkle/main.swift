@@ -2,11 +2,15 @@ import AppKit
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
+    // WebKit leaves continuous spell checking off in WKWebView unless
+    // WebContinuousSpellCheckingEnabled is set (Safari registers it true).
     // Typing ' or " in a page's text field shouldn't turn it into a curly
-    // quote. WebKit falls back to the system's "Use smart quotes and dashes"
-    // setting only when this is unset; spelling, text replacements and
-    // suggestions keep following the system.
-    UserDefaults.standard.register(defaults: ["WebAutomaticQuoteSubstitutionEnabled": false])
+    // quote; grammar, autocorrect and text replacements keep following the
+    // system (and can be toggled from Edit › Spelling and Grammar).
+    UserDefaults.standard.register(defaults: [
+        "WebContinuousSpellCheckingEnabled": true,
+        "WebAutomaticQuoteSubstitutionEnabled": false,
+    ])
     Integrity.enforce()
     _ = Relaunch.handoff
     let delegate = AppDelegate()
