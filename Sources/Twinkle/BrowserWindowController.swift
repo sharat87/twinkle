@@ -1461,6 +1461,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         }
     }
 
+    @objc func openBlockedPopup(_ sender: Any?) {
+        guard let tab = current, let url = tab.takeBlockedPopupURL() else { return }
+        self.tab(tab, open: url, inBackground: false)
+    }
+
+    @objc func togglePopupsForSite(_ sender: Any?) {
+        guard let host = current?.url?.host()?.lowercased() else { return }
+        let allow = !AppState.shared.allowsPopups(on: host)
+        AppState.shared.setAllowPopups(allow, forHost: host)
+        let site = Hosts.siteKey(host)
+        Status.show(allow ? "Allowed pop-ups for \(site)." : "Blocked automatic pop-ups for \(site).")
+    }
+
     @objc func newContainer(_ sender: Any?) {
         Dialogs.askForName(title: "New Container", placeholder: "Name, like Work or Banking", in: window) { [weak self] name in
             guard let self, let name, let container = AppState.shared.addContainer(named: name) else { return }
@@ -1540,6 +1553,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             let host = current?.url?.host()
             let on = AppState.shared.blocks(on: host)
             item.title = on ? "Turn Off Ad Blocking for This Site" : "Turn On Ad Blocking for This Site"
+            return host != nil
+        case #selector(openBlockedPopup(_:)):
+            return current?.blockedPopupURL != nil
+        case #selector(togglePopupsForSite(_:)):
+            let host = current?.url?.host()
+            let allowed = AppState.shared.allowsPopups(on: host)
+            item.title = allowed ? "Block Pop-ups for This Site" : "Allow Pop-ups for This Site"
             return host != nil
         default: return true
         }

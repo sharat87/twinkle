@@ -592,6 +592,37 @@ import CommonCrypto
         #expect(d.entries == ["*": DomainSettings(adBlockingOff: true)])
         #expect(!d.blocks(on: "sub.example.com"))
     }
+
+    @Test func allowPopupsPerDomainAndWildcard() throws {
+        var d = Domains()
+        #expect(!d.allowsPopups(on: nil))
+        #expect(!d.allowsPopups(on: "www.example.com"))
+        #expect(d.setAllowPopups(true, forHost: "www.example.com") == "example.com")
+        #expect(d.allowsPopups(on: "www.example.com"))
+        #expect(d.allowsPopups(on: "example.com"))
+        #expect(!d.allowsPopups(on: "notexample.com"))
+        #expect(d.setAllowPopups(false, forHost: "sub.example.com") == "example.com")
+        #expect(d.entries.isEmpty)
+
+        // Wildcard allowPopups: true with domain override false and toggling back.
+        d = Domains(["*": DomainSettings(allowPopups: true)])
+        #expect(d.allowsPopups(on: nil))
+        #expect(d.allowsPopups(on: "example.com"))
+        #expect(d.setAllowPopups(false, forHost: "www.example.com") == "example.com")
+        #expect(!d.allowsPopups(on: "www.example.com"))
+        #expect(!d.allowsPopups(on: "sub.example.com"))
+        #expect(d.allowsPopups(on: "other.com"))
+        #expect(d.entries["*"] == DomainSettings(allowPopups: true))
+        #expect(d.entries["example.com"] == DomainSettings(allowPopups: false))
+
+        let data = try JSONEncoder().encode(d)
+        let decoded = try JSONDecoder().decode(Domains.self, from: data)
+        #expect(decoded == d)
+
+        #expect(d.setAllowPopups(true, forHost: "sub.example.com") == "example.com")
+        #expect(d.entries == ["*": DomainSettings(allowPopups: true)])
+        #expect(d.allowsPopups(on: "sub.example.com"))
+    }
 }
 
 @Suite struct HistoryTests {

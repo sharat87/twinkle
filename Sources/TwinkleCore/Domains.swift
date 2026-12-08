@@ -15,13 +15,16 @@ public struct DomainSettings: Codable, Equatable, Sendable {
     /// Whether tracking parameters (`utm_source` and the like) stay on
     /// this domain's addresses.
     public var keepTrackingParameters: Bool?
+    /// Whether automatic (non-user-initiated) pop-ups open on this domain.
+    public var allowPopups: Bool?
 
     public init(zoom: Double? = nil, adBlockingOff: Bool? = nil, container: String? = nil,
-                keepTrackingParameters: Bool? = nil) {
+                keepTrackingParameters: Bool? = nil, allowPopups: Bool? = nil) {
         self.zoom = zoom
         self.adBlockingOff = adBlockingOff
         self.container = container
         self.keepTrackingParameters = keepTrackingParameters
+        self.allowPopups = allowPopups
     }
 
     public var isEmpty: Bool { self == DomainSettings() }
@@ -119,6 +122,19 @@ public struct Domains: Codable, Equatable, Sendable {
         let target = key(for: host, having: \.adBlockingOff) ?? Hosts.siteKey(host)
         let fallback = inheritedValue(\.adBlockingOff, forHost: host, excluding: target) ?? false
         setEntry(\.adBlockingOff, off == fallback ? nil : off, on: target)
+        return target
+    }
+
+    /// Whether automatic (non-user-initiated) pop-ups may open on `host`.
+    public func allowsPopups(on host: String?) -> Bool {
+        value(\.allowPopups, forHost: host) ?? false
+    }
+
+    @discardableResult
+    public mutating func setAllowPopups(_ allow: Bool, forHost host: String) -> String {
+        let target = key(for: host, having: \.allowPopups) ?? Hosts.siteKey(host)
+        let fallback = inheritedValue(\.allowPopups, forHost: host, excluding: target) ?? false
+        setEntry(\.allowPopups, allow == fallback ? nil : allow, on: target)
         return target
     }
 

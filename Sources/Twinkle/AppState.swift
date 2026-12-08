@@ -468,6 +468,18 @@ final class AppState {
         }
     }
 
+    func allowsPopups(on host: String?) -> Bool {
+        domains.allowsPopups(on: host)
+    }
+
+    func setAllowPopups(_ allow: Bool, forHost host: String) {
+        var changed = domains
+        _ = changed.setAllowPopups(allow, forHost: host)
+        if save(domains: changed) {
+            NotificationCenter.default.post(name: .settingsChanged, object: nil)
+        }
+    }
+
     /// ~/Downloads: the only place the sandbox lets Twinkle save to.
     var downloadsDirectory: URL {
         Home.url.appendingPathComponent("Downloads", isDirectory: true)

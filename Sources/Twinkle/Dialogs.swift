@@ -78,6 +78,8 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     let title: String
     /// Asking to open an app, so a page can't stack up more of them.
     var isAppPrompt = false
+    /// Asking to open a blocked pop-up, so a page can't stack up more of them.
+    var isPopupPrompt = false
     /// The message of the page's own alert, confirm or prompt, which
     /// AppleScript may read and answer; nil for Twinkle's dialogs and sign-ins.
     var fromScript: String?

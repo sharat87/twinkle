@@ -61,7 +61,7 @@ Everything lives in Twinkle's sandbox container, in `~/Library/Containers/dev.tw
 
 | File | What |
 |---|---|
-| `settings.json` | Filter lists, your containers, and settings per domain (`zoom`, `adBlockingOff`, `keepTrackingParameters`, `container`). Missing keys take defaults. |
+| `settings.json` | Filter lists, your containers, and settings per domain (`zoom`, `adBlockingOff`, `allowPopups`, `keepTrackingParameters`, `container`). Missing keys take defaults. |
 | `session.json` | Open tabs, restored at launch. |
 | `tab-history/` | Each open tab's back/forward list (with scroll positions and form contents), one file per tab named by its id in `session.json`, so tabs come back with their Back and Forward. |
 | `filters/custom.txt` | Your own filter rules. |
@@ -94,7 +94,7 @@ Downloads go to `~/Downloads`: that's all the sandbox lets Twinkle write.
 
 Searches go to DuckDuckGo, and there's no search setting: use DuckDuckGo's `!bang`s (`!g swift`, `! swift` for the first result) or, for keyword searches, Alfred or Raycast.
 
-`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `keepTrackingParameters`, and `container` by container name, or `"none"` for no container): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Personal"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
+`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `allowPopups`, `keepTrackingParameters`, and `container` by container name, or `"none"` for no container): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Personal"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
 
 Tracking parameters come off links, typed addresses and redirects, but not form posts or back/forward. The list is built in (see `Sources/TwinkleCore/TrackingParameters.swift`); `"keepTrackingParameters": true` leaves a site's addresses alone, and on `"*"`, every site's. `globalPrivacyControl: false` stops sending GPC.
 

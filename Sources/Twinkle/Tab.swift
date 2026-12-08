@@ -143,6 +143,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var errorPageLoading = false
     /// The address the error page says the ad blocker blocked.
     private var blockedURL: URL?
+    /// The last automatic pop-up this page tried to open while blocked.
+    private(set) var blockedPopupURL: URL?
     /// A host you opened from that page anyway: not ad-blocked in this tab
     /// until it shows a page from another one.
     var letThroughHost: String?
@@ -445,6 +447,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         let open = dialogs
         dialogs = []
         containerDialog = nil
+        blockedPopupURL = nil
         open.forEach { $0.dismiss() }
         observations = []
         statusByItem = [:]
@@ -467,6 +470,15 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         unsafeBitCast(method_getImplementation(method), to: Set.self)(preferences, selector, true)
     }
 
+    /// Whether a navigation action came from a user gesture (WebKit SPI).
+    /// Fails closed (false) if the selector is ever absent.
+    private static func isUserInitiated(_ action: WKNavigationAction) -> Bool {
+        let selector = NSSelectorFromString("_isUserInitiated")
+        guard let method = class_getInstanceMethod(type(of: action), selector) else { return false }
+        typealias Get = @convention(c) (AnyObject, Selector) -> ObjCBool
+        return unsafeBitCast(method_getImplementation(method), to: Get.self)(action, selector).boolValue
+    }
+
     private func makeWebView(configuration given: WKWebViewConfiguration?) -> WKWebView {
         let config: WKWebViewConfiguration
         if let given {
@@ -476,7 +488,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             config.websiteDataStore = AppState.shared.dataStore(for: containerID)
             config.applicationNameForUserAgent = UserAgent.suffix
             config.preferences.isElementFullscreenEnabled = true
-            config.preferences.javaScriptCanOpenWindowsAutomatically = false
+            // Let window.open() reach createWebViewWith so Twinkle can gate
+            // non-user-initiated pop-ups itself and tell the user instead of
+            // WebKit silently dropping them.
+            config.preferences.javaScriptCanOpenWindowsAutomatically = true
             // Media waits for a click; pages can't start sound or video themselves.
             config.mediaTypesRequiringUserActionForPlayback = .all
             let settings = AppState.shared.settings
@@ -867,6 +882,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             blockedURL = nil
             insecureURL = nil
         }
+        blockedPopupURL = nil
+        dialogs.filter(\.isPopupPrompt).forEach { $0.dismiss() }
         if webView.url?.host()?.lowercased() != letThroughHost { letThroughHost = nil }
         if showingErrorPage {
             statusCode = nil
@@ -984,6 +1001,16 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let pageHost = webView.url?.host()
+        let sourceHost = action.sourceFrame.securityOrigin.host
+        let openerHost = sourceHost.isEmpty ? pageHost : sourceHost
+        let allowed = Self.isUserInitiated(action)
+            || AppState.shared.allowsPopups(on: pageHost)
+            || (openerHost != pageHost && AppState.shared.allowsPopups(on: openerHost))
+        guard allowed else {
+            handleBlockedPopup(action.request.url, from: pageHost ?? openerHost)
+            return nil
+        }
         // WebKit blocks web-initiated top-level navigations to data: URLs
         // (such as "Open Image in New Window" on an inline data: image) with
         // "Frame load interrupted", leaving a popup tab blank. Loading it as
@@ -994,6 +1021,53 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             return nil
         }
         return host?.tab(self, popupWith: configuration)
+    }
+
+    /// Takes the remembered blocked pop-up URL (for Tools › Open Blocked Pop-up)
+    /// and dismisses any open pop-up prompt on this tab.
+    func takeBlockedPopupURL() -> URL? {
+        guard let url = blockedPopupURL else { return nil }
+        blockedPopupURL = nil
+        dialogs.filter(\.isPopupPrompt).forEach { $0.dismiss() }
+        return url
+    }
+
+    private func handleBlockedPopup(_ url: URL?, from host: String?) {
+        let openable: URL? = url.flatMap { u in
+            guard let scheme = u.scheme?.lowercased(),
+                  ["http", "https", "data"].contains(scheme),
+                  Address.mayOpenFromPage(u) else { return nil }
+            return u
+        }
+        if let openable { blockedPopupURL = openable }
+
+        // Don't ambush the user from a background tab or stack multiple prompts.
+        guard webView?.window != nil, !dialogs.contains(where: { $0.isPopupPrompt }) else { return }
+        let site = host.flatMap { $0.isEmpty ? nil : $0 } ?? "This page"
+
+        if let openable {
+            let address = openable.absoluteString
+            let shown = address.count > 160 ? String(address.prefix(160)) + "…" : address
+            let dialog = PageDialog(title: "Allow pop-up?", message: "\(site) wants to open \(shown).",
+                                    ok: "Open", cancel: "Don't Open") { [weak self] ok in
+                guard let self, ok else { return }
+                if self.blockedPopupURL == openable { self.blockedPopupURL = nil }
+                self.host?.tab(self, open: openable, inBackground: false)
+            }
+            dialog.isPopupPrompt = true
+            show(dialog)
+        } else if let host, !host.isEmpty {
+            let siteKey = Hosts.siteKey(host)
+            let dialog = PageDialog(title: "Pop-up blocked",
+                                    message: "\(site) tried to open a blank pop-up. Allow pop-ups for \(siteKey) and try again?",
+                                    ok: "Allow Pop-ups", cancel: "Don't Allow") { ok in
+                guard ok else { return }
+                AppState.shared.setAllowPopups(true, forHost: host)
+                Status.show("Allowed pop-ups for \(siteKey). Try again.")
+            }
+            dialog.isPopupPrompt = true
+            show(dialog)
+        }
     }
 
     /// The download button of WebKit's PDF viewer. It calls this private
