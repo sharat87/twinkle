@@ -1941,9 +1941,12 @@ enum ContainerMenus {
 /// A tab row whose selection stays in the accent colour when the focus
 /// moves to the page, instead of fading to the unemphasized grey, and
 /// draws the container indicator strip in the gutter outside the pill.
-/// The top tab sits under the transparent title bar, where any view that
-/// says it can move the window does, even while a tab is being dragged.
-/// Rows, cells and labels say so by default, so the tab list's views don't.
+/// The top tab sits under the transparent title bar, where AppKit builds
+/// the window's non-draggable titlebar region from controls that accept
+/// first responder (not plain views, and not `TabTableView` since it
+/// refuses first responder to keep focus on the page). `Unmovable.Shield`
+/// is an invisible `NSControl` inside each row that carves the row out of
+/// the titlebar drag region while letting all clicks pass through.
 enum Unmovable {
     final class Label: NSTextField {
         override var mouseDownCanMoveWindow: Bool { false }
@@ -1951,10 +1954,25 @@ enum Unmovable {
     final class Spinner: NSProgressIndicator {
         override var mouseDownCanMoveWindow: Bool { false }
     }
+    final class Shield: NSControl {
+        override var mouseDownCanMoveWindow: Bool { false }
+        override var canBecomeKeyView: Bool { false }
+        override func isAccessibilityElement() -> Bool { false }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
 }
 
 final class TabRowView: NSTableRowView {
     override var mouseDownCanMoveWindow: Bool { false }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let shield = Unmovable.Shield(frame: bounds)
+        shield.autoresizingMask = [.width, .height]
+        addSubview(shield)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
 
     var containerColor: NSColor? {
         didSet {
