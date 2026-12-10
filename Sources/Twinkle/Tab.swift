@@ -497,6 +497,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             let settings = AppState.shared.settings
             config.preferences.setMonospaceFont(settings.monospaceFont, size: settings.monospaceFontSize)
         }
+        // WKWebViewConfiguration defaults to false regardless of system settings;
+        // true matches Safari and follows macOS's "Show inline predictive text".
+        config.allowsInlinePredictions = true
         Self.enableDeveloperExtras(config.preferences)
         Blocker.shared.register(config.userContentController)
         JSONViewer.install(config.userContentController)
