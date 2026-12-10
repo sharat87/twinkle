@@ -50,7 +50,7 @@ instances() {
   for pid in $(pgrep -x Twinkle); do
     if grep -qx "$pid" <<<"$locked"; then echo "$pid"; continue; fi
     grep -qx "any $pid" <<<"$locked" && continue
-    args="$(ps -o args= -p "$pid" || true)"
+    args="$(ps -o args= -p "$pid" 2>/dev/null || true)"
     if [[ -n "$profile" ]]; then
       [[ "$args " == *"--profile $profile "* ]] && echo "$pid"
     else
@@ -59,8 +59,14 @@ instances() {
   done
   true
 }
-swift build -c "$config"
-bin="$(swift build -c "$config" --show-bin-path)/Twinkle"
+# SwiftPM runs Package.swift inside its own sandbox-exec, which fails with
+# EPERM when we're already inside a Seatbelt profile (e.g. Lilac's write watch).
+swift_flags=()
+if ! sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
+  swift_flags+=(--disable-sandbox)
+fi
+swift build ${swift_flags[@]+"${swift_flags[@]}"} -c "$config"
+bin="$(swift build ${swift_flags[@]+"${swift_flags[@]}"} -c "$config" --show-bin-path)/Twinkle"
 
 app="build/Twinkle.app"
 [[ -n "$unsafe" ]] && app="build/Twinkle Unsafe.app"
@@ -86,8 +92,12 @@ if [[ -n "$unsafe" ]]; then
   # entitlements that reach outside its container: not the usual Twinkle's
   # old data, nor Safari's or Chrome's. Only /tmp, for the profile.
   plist="$stage/Contents/Info.plist"
+  # LaunchServices strips --args when `open` is called from inside a Seatbelt
+  # sandbox (e.g. an agent harness), so also record the test profile in
+  # Info.plist as a fallback for the unsafe build.
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier dev.twinkle.Twinkle.unsafe" \
-    -c "Set :CFBundleName Twinkle Unsafe" -c "Set :CFBundleDisplayName Twinkle Unsafe" "$plist"
+    -c "Set :CFBundleName Twinkle Unsafe" -c "Set :CFBundleDisplayName Twinkle Unsafe" \
+    -c "Add :TwinkleProfile string $profile" "$plist"
   entitlements=".build/Twinkle-unsafe.entitlements"
   cp Resources/Twinkle.entitlements "$entitlements"
   /usr/libexec/PlistBuddy -c "Delete :com.apple.security.temporary-exception.files.home-relative-path.read-only" \

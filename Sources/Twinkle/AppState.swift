@@ -80,6 +80,13 @@ final class AppState {
             if arg == "--profile", i + 1 < args.count { return args[i + 1] }
             if arg.hasPrefix("--profile=") { return String(arg.dropFirst("--profile=".count)) }
         }
+        // LaunchServices strips `--args` when `open` is called from inside a
+        // Seatbelt sandbox; `build.sh --unsafe` records the profile in Info.plist.
+        if Integrity.isUnsafeBuild,
+           let bundled = Bundle.main.object(forInfoDictionaryKey: "TwinkleProfile") as? String,
+           !bundled.isEmpty {
+            return bundled
+        }
         return nil
     }
 
