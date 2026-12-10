@@ -34,7 +34,7 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
     private let panel: NSPanel
     private let table = SuggestionTable()
     private let scroll = NSScrollView()
-    private let background = NSVisualEffectView()
+    private let background = OpaqueSurface(cornerRadius: 10, bordered: true)
     /// The keys for the chosen row, under the list: never a row itself, so
     /// ↑/↓ and the mouse can't land on it.
     private let hint = NSTextField(labelWithString: "")
@@ -64,11 +64,6 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
         panel.becomesKeyOnlyIfNeeded = true
 
         let background = self.background
-        background.material = .menu
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 10
-        background.layer?.masksToBounds = true
 
         let column = NSTableColumn(identifier: .init("row"))
         table.addTableColumn(column)

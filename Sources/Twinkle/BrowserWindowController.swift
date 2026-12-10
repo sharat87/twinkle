@@ -159,9 +159,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     private func makeSidebar() -> NSView {
         let root = SidebarView(frame: NSRect(x: 0, y: 0, width: 240, height: 800))
-        root.material = .sidebar
-        root.blendingMode = .behindWindow
-        root.state = .followsWindowActiveState
 
         let column = NSTableColumn(identifier: .init("tab"))
         column.resizingMask = .autoresizingMask
@@ -2053,10 +2050,54 @@ final class TabRowView: NSTableRowView {
     }
 }
 
-/// The tab list: a middle click on a tab closes it.
-/// The sidebar's background: dragging it moves the window.
-final class SidebarView: NSVisualEffectView {
+/// A solid window-background surface that adapts to light/dark mode changes,
+/// instead of translucent `NSVisualEffectView` vibrancy.
+final class OpaqueSurface: NSView {
+    private let bordered: Bool
+
+    init(frame: NSRect = .zero, cornerRadius: CGFloat = 0, bordered: Bool = false) {
+        self.bordered = bordered
+        super.init(frame: frame)
+        wantsLayer = true
+        if cornerRadius > 0 {
+            layer?.cornerRadius = cornerRadius
+            layer?.masksToBounds = true
+        }
+        if bordered {
+            layer?.borderWidth = 1
+        }
+        updateColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isOpaque: Bool { (layer?.cornerRadius ?? 0) == 0 }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            if bordered {
+                layer?.borderColor = NSColor.separatorColor.cgColor
+            }
+        }
+    }
+}
+
+/// The sidebar's background: solid window background; dragging it moves the window.
+final class SidebarView: NSView {
     var onMouseDown: (() -> Void)?
+
+    override var isOpaque: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
 
     override func mouseDown(with event: NSEvent) {
         onMouseDown?()

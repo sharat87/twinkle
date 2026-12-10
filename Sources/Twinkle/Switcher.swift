@@ -25,11 +25,7 @@ final class TabSwitcherPanel: NSObject, NSTableViewDataSource, NSTableViewDelega
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
 
-        let background = NSVisualEffectView()
-        background.material = .sidebar
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = Self.roundedMask(radius: 10)
+        let background = OpaqueSurface(cornerRadius: 10, bordered: true)
 
         // Set up as the tab list is (BrowserWindowController.makeSidebar).
         let column = NSTableColumn(identifier: .init("tab"))
@@ -102,16 +98,5 @@ final class TabSwitcherPanel: NSObject, NSTableViewDataSource, NSTableViewDelega
         let cell = tableView.makeView(withIdentifier: TabCell.identifier, owner: nil) as? TabCell ?? TabCell()
         cell.show(order[row])
         return cell
-    }
-
-    private static func roundedMask(radius r: CGFloat) -> NSImage {
-        let image = NSImage(size: NSSize(width: 2 * r + 1, height: 2 * r + 1), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
-        image.resizingMode = .stretch
-        return image
     }
 }
