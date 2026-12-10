@@ -313,6 +313,24 @@ final class AppState {
         return store
     }
 
+    /// Website data types that hold a site's session or saved state, excluding
+    /// plain HTTP caches.
+    private static let siteDataTypes: Set<String> = [
+        WKWebsiteDataTypeCookies,
+        WKWebsiteDataTypeLocalStorage,
+        WKWebsiteDataTypeIndexedDBDatabases,
+    ]
+
+    /// Whether a container's store holds cookies or storage for `host`
+    /// (WebKit groups records by registrable domain, so a record for
+    /// `amazon.com` covers `signin.aws.amazon.com`).
+    func hasSiteData(forHost host: String, in id: UUID?, completion: @escaping @MainActor (Bool) -> Void) {
+        dataStore(for: id).fetchDataRecords(ofTypes: Self.siteDataTypes) { records in
+            let found = records.contains { Hosts.covers($0.displayName, host) }
+            Task { @MainActor in completion(found) }
+        }
+    }
+
     /// The window's autosave names in user defaults, kept apart per profile.
     func defaultsName(_ name: String) -> String {
         profile.map { "\(name) \($0)" } ?? name

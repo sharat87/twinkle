@@ -8,9 +8,11 @@ final class ChoiceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate 
     struct Choice {
         let title: String
         let image: NSImage?
+        var badge: NSImage? = nil
+        var badgeToolTip: String? = nil
     }
 
-    private let choices: [Choice]
+    private var choices: [Choice]
     /// The selected row was picked.
     var onPick: (() -> Void)?
 
@@ -35,6 +37,14 @@ final class ChoiceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate 
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Updates a row's trailing badge without disturbing selection or focus.
+    func setBadge(_ image: NSImage?, toolTip: String? = nil, at row: Int) {
+        guard choices.indices.contains(row) else { return }
+        choices[row].badge = image
+        choices[row].badgeToolTip = toolTip
+        reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+    }
 
     /// Itself in a scroll view as tall as its rows, ten at most.
     func scrolling() -> NSScrollView {
@@ -87,7 +97,7 @@ final class ChoiceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate 
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let choice = choices[row]
-        let cell = NSTableCellView()
+        let cell = ChoiceCellView()
         let image = NSImageView()
         image.image = choice.image
         let title = NSTextField(labelWithString: choice.title)
@@ -97,6 +107,8 @@ final class ChoiceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate 
         let key = NSTextField(labelWithString: row < 10 ? String(row) : "")
         key.textColor = .secondaryLabelColor
         key.font = .monospacedDigitSystemFont(ofSize: UI.textSize, weight: .regular)
+        key.setContentHuggingPriority(.required, for: .horizontal)
+        key.setContentCompressionResistancePriority(.required, for: .horizontal)
         for view in [image, title, key] {
             view.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(view)
@@ -108,10 +120,43 @@ final class ChoiceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate 
             image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
             image.widthAnchor.constraint(equalToConstant: 14),
             title.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 8),
-            key.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8),
             key.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
         ])
+        if let badgeImage = choice.badge {
+            let badge = NSImageView()
+            badge.image = badgeImage
+            badge.toolTip = choice.badgeToolTip
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            badge.setContentHuggingPriority(.required, for: .horizontal)
+            badge.setContentCompressionResistancePriority(.required, for: .horizontal)
+            cell.addSubview(badge)
+            cell.badgeView = badge
+            NSLayoutConstraint.activate([
+                badge.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                badge.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8),
+                key.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 10),
+            ])
+        } else {
+            key.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8).isActive = true
+        }
         return cell
+    }
+}
+
+/// Adapts the subtle badge tint when the row is highlighted.
+private final class ChoiceCellView: NSTableCellView {
+    weak var badgeView: NSImageView? {
+        didSet { updateBadgeTint() }
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { updateBadgeTint() }
+    }
+
+    private func updateBadgeTint() {
+        badgeView?.contentTintColor = backgroundStyle == .emphasized
+            ? .alternateSelectedControlTextColor.withAlphaComponent(0.8)
+            : .secondaryLabelColor
     }
 }
 

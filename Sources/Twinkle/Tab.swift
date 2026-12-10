@@ -1178,6 +1178,17 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             + containers.map { .init(title: $0.name, image: .dot(NSColor(hex: $0.color), size: 14)) })
         let site = pendingURL?.host() ?? "This link"
         list.setAccessibilityLabel("Container to open \(site) in")
+        if let host = pendingURL?.host() {
+            let badge = NSImage(systemSymbolName: "key.fill", accessibilityDescription: "Has cookies or site data")?
+                .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+            let tip = "Has cookies or site data for \(site)"
+            let targets: [(Int, UUID?)] = [(0, nil)] + containers.enumerated().map { ($0.offset + 1, $0.element.id) }
+            for (row, id) in targets {
+                AppState.shared.hasSiteData(forHost: host, in: id) { [weak list] hasData in
+                    if hasData { list?.setBadge(badge, toolTip: tip, at: row) }
+                }
+            }
+        }
         let dialog = PageDialog(title: "Open in which container?", message: "\(site) looks like a sign-in, opened by another app.",
                                 choices: list, ok: "Open", cancel: nil) { [weak self] ok in
             // Not when the tab closes or goes elsewhere with it still up.
