@@ -13,7 +13,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = AppState.shared
-        Task { await AppState.shared.removeOrphanedStores() }
         Blocker.shared.start()
         NSApp.mainMenu = MainMenu.build(app: self)
         NotificationCenter.default.addObserver(forName: .containersChanged, object: nil, queue: .main) { _ in
@@ -25,6 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let restored = sessions.windows.isEmpty ? [Session(tabs: [], selected: 0)] : sessions.windows
         Debug.install { [weak self] in self?.activeController }
         Task {
+            // Before any tab loads, and before stores of unknown containers
+            // go (Default's may be new).
+            let moved = await AppState.shared.moveNoContainer()
+            Task { await AppState.shared.removeOrphanedStores() }
             var previous: BrowserWindowController?
             for session in restored {
                 let controller = makeWindow(session: session, restoreFrame: controllers.isEmpty)
@@ -37,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             for url in pendingURLs { activeController?.open(url) }
             pendingURLs = []
             NSApp.activate()
+            if let moved { Status.show(moved, sticky: true) }
         }
     }
 

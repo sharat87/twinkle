@@ -29,7 +29,12 @@ public struct FileStore: Sendable {
     public func save<T: Encodable>(_ value: T, to name: String) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        var data = Self.compactColons(try encoder.encode(value))
+        try write(encoder.encode(value), to: name)
+    }
+
+    /// Pretty-printed JSON, as `save` writes it.
+    public func write(_ json: Data, to name: String) throws {
+        var data = Self.compactColons(json)
         data.append(0x0A)
         try data.write(to: url(name), options: .atomic)
     }

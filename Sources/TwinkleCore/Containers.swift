@@ -24,8 +24,8 @@ public struct Container: Equatable, Identifiable, Sendable {
     }
 }
 
-/// Containers, for the colour a new one gets, and the two a new settings.json
-/// starts with.
+/// Containers, for the colour a new one gets, and the ones a new
+/// settings.json starts with.
 public struct ContainerList: Equatable, Sendable {
     public var containers: [Container]
 
@@ -45,7 +45,7 @@ public struct ContainerList: Equatable, Sendable {
     ]
 
     public static let starter = ContainerList(containers: [
-        Container(name: "Personal", color: palette[0]),
+        Container(name: "Default", color: palette[0]),
         Container(name: "Work", color: palette[4]),
     ])
 

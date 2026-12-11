@@ -42,8 +42,7 @@ public struct BrowserCookie: Equatable, Sendable {
 public struct Bookmark: Codable, Equatable, Sendable {
     public var title: String
     public var url: String
-    /// Name of the container the bookmark opens in, or
-    /// `Domains.noContainer` for no container. Missing: wherever the
+    /// Name of the container the bookmark opens in. Missing: wherever the
     /// address would open anyway.
     public var container: String?
 
@@ -55,14 +54,12 @@ public struct Bookmark: Codable, Equatable, Sendable {
 
     public static let file = "bookmarks.json"
 
-    /// The container this bookmark opens in (`.some(nil)`: no container).
-    /// nil when it doesn't say, or names a container that doesn't exist.
-    public func target(in containers: [Container]) -> Container?? {
+    /// The container this bookmark opens in. nil when it doesn't say, or
+    /// names a container that doesn't exist.
+    public func target(in containers: [Container]) -> Container? {
         guard let name = container?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
-        if Domains.isNoContainer(name) { return .some(nil) }
-        let match = containers.first { $0.name == name }
+        return containers.first { $0.name == name }
             ?? containers.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-        return match.map { .some($0) }
     }
 }
 

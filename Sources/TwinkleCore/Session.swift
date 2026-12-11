@@ -6,7 +6,8 @@ public struct SavedTab: Codable, Equatable, Sendable {
     public var id: UUID
     public var url: String
     public var title: String
-    /// nil: no container (the default store).
+    /// nil only in files from before every tab had a container. A tab
+    /// whose container is gone is restored into the first container.
     public var container: UUID?
 
     public init(id: UUID = UUID(), url: String, title: String, container: UUID?) {

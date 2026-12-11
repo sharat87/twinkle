@@ -120,7 +120,7 @@ protocol TabHost: AnyObject {
     /// The tab has a `beforeunload` dialog waiting for an answer.
     func tabNeedsAttention(_ tab: Tab)
     /// The tab tried to go to a site that always opens in another container.
-    func tab(_ tab: Tab, open url: URL, inAssigned container: UUID?)
+    func tab(_ tab: Tab, open url: URL, inAssigned container: UUID)
     /// You chose where a sign-in link opens (see `asksContainer`).
     func tab(_ tab: Tab, openIn container: UUID)
     /// The link under the pointer changed; nil when it's off a link.
@@ -137,7 +137,7 @@ protocol TabHost: AnyObject {
 final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Saved with the session.
     let id: UUID
-    let containerID: UUID?
+    let containerID: UUID
     weak var host: TabHost?
     /// The page on screen is Twinkle's error page, not the address's.
     private var showingErrorPage = false
@@ -217,7 +217,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// `history`: a back/forward list saved by `history` below, restored
     /// when the tab first loads.
-    init(url: URL?, title: String = "", container: UUID?, host: TabHost, id: UUID = UUID(), history: Data? = nil) {
+    init(url: URL?, title: String = "", container: UUID, host: TabHost, id: UUID = UUID(), history: Data? = nil) {
         self.id = id
         self.pendingURL = url
         self.savedTitle = title
@@ -249,7 +249,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// A tab for a page opened by another (window.open, target=_blank).
     /// WebKit requires the new view to use the configuration it hands over,
     /// which also keeps the pop-up in its opener's container.
-    init(popupConfiguration: WKWebViewConfiguration, container: UUID?, host: TabHost) {
+    init(popupConfiguration: WKWebViewConfiguration, container: UUID, host: TabHost) {
         self.id = UUID()
         self.pendingURL = nil
         self.savedTitle = ""
@@ -750,18 +750,18 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// and not pop-ups or sites you put in this container yourself. Nor
     /// does anything in a container AppleScript may drive, so a script's
     /// pages never land in a container it can't reach.
-    private func assignedElsewhere(_ url: URL, action: WKNavigationAction) -> UUID?? {
+    private func assignedElsewhere(_ url: URL, action: WKNavigationAction) -> UUID? {
         guard !isPopup, !AppState.shared.allowsAppleScript(containerID), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               (action.request.httpMethod ?? "GET").uppercased() == "GET",
               ![.backForward, .reload, .formResubmitted, .formSubmitted].contains(action.navigationType),
               let assignment = AppState.shared.assignment(forHost: url.host()),
-              assignment.container?.id != containerID,
+              assignment.container.id != containerID,
               assignment.site != exemptSite else { return nil }
         if staysInContainer, externalURL != nil, !touched {
             exemptSite = assignment.site
             return nil
         }
-        return .some(assignment.container?.id)
+        return assignment.container.id
     }
 
     /// `url` without tracking parameters (`utm_source`, `fbclid`, …), for
@@ -1226,20 +1226,18 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         return dialog.focus ?? dialog
     }
 
-    /// Over the still empty page: No Container, then the containers, numbered
-    /// as in their menus. Escape closes the tab.
+    /// Over the still empty page: the containers, numbered as in their
+    /// menus. Escape closes the tab.
     private func askContainer() {
         let containers = AppState.shared.containers
-        let list = ChoiceList([.init(title: "No Container", image: nil)]
-            + containers.map { .init(title: $0.name, image: .dot(NSColor(hex: $0.color), size: 14)) })
+        let list = ChoiceList(containers.map { .init(title: $0.name, image: .dot(NSColor(hex: $0.color), size: 14)) })
         let site = pendingURL?.host() ?? "This link"
         list.setAccessibilityLabel("Container to open \(site) in")
         if let host = pendingURL?.host() {
             let badge = NSImage(systemSymbolName: "key.fill", accessibilityDescription: "Has cookies or site data")?
                 .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
             let tip = "Has cookies or site data for \(site)"
-            let targets: [(Int, UUID?)] = [(0, nil)] + containers.enumerated().map { ($0.offset + 1, $0.element.id) }
-            for (row, id) in targets {
+            for (row, id) in containers.map(\.id).enumerated() {
                 AppState.shared.hasSiteData(forHost: host, in: id) { [weak list] hasData in
                     if hasData { list?.setBadge(badge, toolTip: tip, at: row) }
                 }
@@ -1252,8 +1250,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             self.containerDialog = nil
             if !ok {
                 self.host?.tabWantsClose(self)
-            } else if list.selectedRow > 0 {
-                self.host?.tab(self, openIn: containers[list.selectedRow - 1].id)
+            } else if containers.indices.contains(list.selectedRow), containers[list.selectedRow].id != self.containerID {
+                self.host?.tab(self, openIn: containers[list.selectedRow].id)
             } else {
                 self.asksContainer = false
                 self.staysInContainer = true

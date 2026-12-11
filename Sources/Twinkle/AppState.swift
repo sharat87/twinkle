@@ -107,7 +107,8 @@ final class AppState {
         return id
     }
 
-    /// A profile's own id for a container's store (nil: no container), so a
+    /// A profile's own id for a container's store (nil: what used to be No
+    /// Container, see `legacyDefaultStore`), so a
     /// profile never shares cookies with the usual Twinkle, even when its
     /// settings.json was copied from there.
     private func storeID(_ container: UUID?) -> UUID? {
@@ -122,14 +123,17 @@ final class AppState {
     /// Reads settings.json again if it changed on disk. A missing file is
     /// written out with defaults so there is something to edit.
     func reload() {
-        if !files.exists(Self.settingsFile) { try? files.save(SettingsFile(), to: Self.settingsFile) }
+        if !files.exists(Self.settingsFile) {
+            try? files.write(SettingsFile().encoded(), to: Self.settingsFile)
+            try? Data().write(to: files.url(Self.noContainerMovedFile))
+        }
 
         let date = files.modificationDate(Self.settingsFile)
         guard date != settingsDate else { return }
         settingsDate = date
         let loaded: SettingsFile
         do {
-            loaded = try files.load(SettingsFile.self, from: Self.settingsFile) ?? SettingsFile()
+            loaded = try SettingsFile.decode(Data(contentsOf: files.url(Self.settingsFile)))
         } catch {
             settingsBroken = true
             Status.show("settings.json has an error and was not applied: \(Self.describe(error))", sticky: true)
@@ -141,42 +145,32 @@ final class AppState {
             domains = loaded.domains
             NotificationCenter.default.post(name: .settingsChanged, object: nil)
         }
-        // A missing "containers" key reads as no containers, but doesn't
-        // count as read cleanly: their data stays (removeOrphanedStores).
-        containersInFile = loaded.containers != nil
-        containersLoaded = containersLoaded || containersInFile
-        let list = loaded.containers ?? []
-        if list != containers {
-            containers = list
+        containersLoaded = true
+        if loaded.containers != containers {
+            containers = loaded.containers
             NotificationCenter.default.post(name: .containersChanged, object: nil)
         }
     }
 
     /// Writes settings.json with what's changed, unless it has an error: a
-    /// typo in a hand-edited file is reported, never overwritten. Without
-    /// `containers` a missing "containers" key stays missing.
-    private func save(settings: Settings? = nil, containers: [Container]?? = nil, domains: Domains? = nil) -> Bool {
+    /// typo in a hand-edited file is reported, never overwritten.
+    private func save(settings: Settings? = nil, containers: [Container]? = nil, domains: Domains? = nil) -> Bool {
         guard !settingsBroken else {
             Status.show("Fix settings.json first; Twinkle won't overwrite it while it has an error.", sticky: true)
             return false
         }
-        let newContainers = containers.map { $0 ?? [] } ?? self.containers
-        let newInFile = containers.map { $0 != nil } ?? containersInFile
-        let file = SettingsFile(settings: settings ?? self.settings, containers: newInFile ? newContainers : nil,
+        let file = SettingsFile(settings: settings ?? self.settings, containers: containers ?? self.containers,
                                 domains: domains ?? self.domains)
         // Nothing changes unless it's written: two containers with one name
         // can't be, as names are the keys of "containers".
         do {
-            try files.save(file, to: Self.settingsFile)
+            try files.write(file.encoded(), to: Self.settingsFile)
         } catch {
             Status.show("Couldn't save settings.json: \(error.localizedDescription)", sticky: true)
             return false
         }
         if let settings { self.settings = settings }
-        if containers != nil {
-            self.containers = newContainers
-            containersInFile = newInFile
-        }
+        if let containers { self.containers = containers }
         if let domains { self.domains = domains }
         settingsDate = files.modificationDate(Self.settingsFile)
         return true
@@ -184,10 +178,9 @@ final class AppState {
 
     // MARK: Containers
 
-    /// The containers in settings.json were read without an error at least once.
-    private var containersLoaded = false
-    /// settings.json has a "containers" key.
-    private var containersInFile = false
+    /// The containers in settings.json were read without an error at least
+    /// once. Until then there are none (settings.json has an error).
+    private(set) var containersLoaded = false
 
     /// Deletes the WebKit data stores (cookies, storage, cache) of containers
     /// no longer in settings.json, and of old test profiles. Only the usual
@@ -208,14 +201,34 @@ final class AppState {
         return containers.first { $0.id == id } ?? temporaries.first { $0.id == id }
     }
 
-    /// The container a site always opens in (nil: no container), from `domains`.
-    func assignment(forHost host: String?) -> (container: Container?, site: String)? {
+    /// Where tabs open unless a site or bookmark says otherwise: the first
+    /// container in settings.json. While settings.json has had an error since
+    /// launch there are no containers, and a temporary one stands in.
+    var defaultContainer: Container {
+        if let first = containers.first { return first }
+        if let stand = standIn, isTemporary(stand.id) { return stand }
+        let stand = newTemporaryContainer()
+        standIn = stand
+        return stand
+    }
+
+    private var standIn: Container?
+
+    /// The container a tab from session.json goes back into: its own, or the
+    /// first one when its container is gone (or it's from before every tab
+    /// had one). Its own as long as settings.json can't be read.
+    func restoredContainer(_ id: UUID?) -> UUID {
+        if let id, !containersLoaded || containers.contains(where: { $0.id == id }) { return id }
+        return defaultContainer.id
+    }
+
+    /// The container a site always opens in, from `domains`.
+    func assignment(forHost host: String?) -> (container: Container, site: String)? {
         domains.assignment(forHost: host, in: containers)
     }
 
-    /// Makes `host`'s site always open in the container called `name`
-    /// (`Domains.noContainer`: no container; nil: in whatever container the
-    /// tab is in) and saves settings.json.
+    /// Makes `host`'s site always open in the container called `name` (nil:
+    /// in whatever container the tab is in) and saves settings.json.
     func assign(host: String, toContainerNamed name: String?) {
         var changed = domains
         changed.setContainer(name, forHost: host)
@@ -224,10 +237,58 @@ final class AppState {
 
     @discardableResult
     private func saveContainers(_ list: [Container]) -> Bool {
-        // An empty list doesn't add a "containers" key that was missing.
-        guard save(containers: .some(containersInFile || !list.isEmpty ? list : nil)) else { return false }
+        guard save(containers: list) else { return false }
         NotificationCenter.default.post(name: .containersChanged, object: nil)
         return true
+    }
+
+    // MARK: No Container, gone
+
+    /// There once when what used to be "No Container" has moved to a container.
+    private static let noContainerMovedFile = "no-container-moved"
+
+    /// Once, for a Twinkle from before every tab had a container: puts a
+    /// container called Default first in settings.json (where tabs now open
+    /// by default), copies No Container's cookies into it, and points
+    /// `domains` and bookmarks that said `"none"` at it. Tabs in session.json
+    /// without a container follow by themselves (`restoredContainer`). Its
+    /// other site data (local storage and the like) can't be copied, and is
+    /// left in WebKit's default store. Returns what it did, for the status
+    /// line once there's a window to show it in.
+    func moveNoContainer() async -> String? {
+        guard !files.exists(Self.noContainerMovedFile), containersLoaded else { return nil }
+        let name = "Default"
+        var list = containers
+        let target = list.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            ?? Container(name: name, color: ContainerList(containers: list).nextColor())
+        list.removeAll { $0.id == target.id }
+        list.insert(target, at: 0)
+        var changed = domains
+        for (key, entry) in changed.entries where entry.container?.caseInsensitiveCompare("none") == .orderedSame {
+            changed.entries[key]?.container = target.name
+        }
+        guard saveContainers(list), save(domains: changed) else { return nil }
+
+        // Held for the whole copy: a store let go mid-call answers no cookies.
+        let legacy = legacyDefaultStore
+        let cookies = await legacy.httpCookieStore.allCookies()
+        let store = dataStore(for: target.id).httpCookieStore
+        for cookie in cookies { await store.setCookie(cookie) }
+        withExtendedLifetime(legacy) {}
+
+        loadBookmarks()
+        if bookmarks.contains(where: { $0.container?.caseInsensitiveCompare("none") == .orderedSame }) {
+            let moved = bookmarks.map { b in
+                var b = b
+                if b.container?.caseInsensitiveCompare("none") == .orderedSame { b.container = target.name }
+                return b
+            }
+            try? files.save(moved, to: Bookmark.file)
+            bookmarksDate = nil
+        }
+        let count = "\(cookies.count) cookie\(cookies.count == 1 ? "" : "s")"
+        try? Data("Moved No Container to \(target.name), with \(count).\n".utf8).write(to: files.url(Self.noContainerMovedFile))
+        return "No Container is now \(target.name)."
     }
 
     // MARK: Temporary containers
@@ -278,10 +339,6 @@ final class AppState {
     /// nil when settings.json has an error, so the container couldn't be
     /// saved, or there's already a container by that name.
     func addContainer(named name: String) -> Container? {
-        if Domains.isNoContainer(name) {
-            Status.show("\(name) can't be a container's name: in settings.json it means no container.")
-            return nil
-        }
         if containers.contains(where: { $0.name.lowercased() == name.lowercased() }) {
             Status.show("There's already a container called \(name).")
             return nil
@@ -291,26 +348,19 @@ final class AppState {
         return saveContainers(containers + [container]) ? container : nil
     }
 
-    /// The cookie jar, storage and cache for a container. nil is "no
-    /// container": WebKit's default store. One instance per container, shared
-    /// by all its tabs, so they also share a network process.
-    func dataStore(for id: UUID?) -> WKWebsiteDataStore {
-        guard let id else {
-            if let own = storeID(nil) { return defaultProfileStore(own) }
-            return .default()
-        }
+    /// The cookie jar, storage and cache for a container. One instance per
+    /// container, shared by all its tabs, so they also share a network process.
+    func dataStore(for id: UUID) -> WKWebsiteDataStore {
         if let store = stores[id] { return store }
         let store = isTemporary(id) ? WKWebsiteDataStore.nonPersistent() : WKWebsiteDataStore(forIdentifier: storeID(id) ?? id)
         stores[id] = store
         return store
     }
 
-    private var profileDefaultStore: WKWebsiteDataStore?
-    private func defaultProfileStore(_ id: UUID) -> WKWebsiteDataStore {
-        if let store = profileDefaultStore { return store }
-        let store = WKWebsiteDataStore(forIdentifier: id)
-        profileDefaultStore = store
-        return store
+    /// What "No Container" used to be: WebKit's default store (in a
+    /// profile, one of its own).
+    private var legacyDefaultStore: WKWebsiteDataStore {
+        storeID(nil).map { WKWebsiteDataStore(forIdentifier: $0) } ?? .default()
     }
 
     /// Website data types that hold a site's session or saved state, excluding
@@ -324,7 +374,7 @@ final class AppState {
     /// Whether a container's store holds cookies or storage for `host`
     /// (WebKit groups records by registrable domain, so a record for
     /// `amazon.com` covers `signin.aws.amazon.com`).
-    func hasSiteData(forHost host: String, in id: UUID?, completion: @escaping @MainActor (Bool) -> Void) {
+    func hasSiteData(forHost host: String, in id: UUID, completion: @escaping @MainActor (Bool) -> Void) {
         dataStore(for: id).fetchDataRecords(ofTypes: Self.siteDataTypes) { records in
             let found = records.contains { Hosts.covers($0.displayName, host) }
             Task { @MainActor in completion(found) }
@@ -428,14 +478,14 @@ final class AppState {
         return index
     }
 
-    /// The container the bookmark for `url` opens in (`.some(nil)`: no
-    /// container); nil when there's no such bookmark or it doesn't name one.
-    func bookmarkContainer(for url: URL) -> UUID?? {
+    /// The container the bookmark for `url` opens in; nil when there's no
+    /// such bookmark or it doesn't name one.
+    func bookmarkContainer(for url: URL) -> UUID? {
         loadBookmarks()
         let keys = [url.absoluteString, url.absoluteString + "/"]
         guard let bookmark = bookmarks.first(where: { keys.contains($0.url) }),
               let target = bookmark.target(in: containers) else { return nil }
-        return .some(target?.id)
+        return target.id
     }
 
     /// Adds bookmarks not already there; returns how many were new.

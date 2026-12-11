@@ -415,12 +415,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     /// Opens a tab. A site assigned to a container opens in that container,
     /// unless `exempt` (the tab is going where you put it yourself).
     @discardableResult
-    func openTab(url: URL?, container: UUID?, at index: Int? = nil, select: Bool = true, title: String = "",
+    func openTab(url: URL?, container: UUID, at index: Int? = nil, select: Bool = true, title: String = "",
                  exempt: Bool = false, history: Data? = nil) -> Tab {
         var container = container
         var exemptSite: String?
-        if let assignment = AppState.shared.assignment(forHost: url?.host()), assignment.container?.id != container {
-            if exempt { exemptSite = assignment.site } else { container = assignment.container?.id }
+        if let assignment = AppState.shared.assignment(forHost: url?.host()), assignment.container.id != container {
+            if exempt { exemptSite = assignment.site } else { container = assignment.container.id }
         }
         let tab = Tab(url: url, title: title, container: container, host: self, history: history)
         tab.exemptSite = exemptSite
@@ -501,14 +501,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             tab.close()
         }
         for index in indices.reversed() { tabs.remove(at: index) }
-        for id in Set(closing.compactMap(\.containerID))
+        for id in Set(closing.map(\.containerID))
         where AppState.shared.isTemporary(id) && !containerIsOpenInAnyWindow(id) {
             AppState.shared.releaseTemporary(id)
         }
 
         if tabs.isEmpty {
             selected = -1
-            openTab(url: nil, container: closing.last?.containerID)
+            openTab(url: nil, container: closing.last?.containerID ?? AppState.shared.defaultContainer.id)
             return
         }
         let next: Int
@@ -658,7 +658,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     /// A fresh tab is replaced by one in the right container; a tab with a
     /// page keeps it, and the site opens in a new tab beside it.
-    func tab(_ tab: Tab, open url: URL, inAssigned container: UUID?) {
+    func tab(_ tab: Tab, open url: URL, inAssigned container: UUID) {
         guard let i = index(of: tab) else { return }
         let fresh = tab.webView?.backForwardList.currentItem == nil
         let front = i == selected
@@ -931,7 +931,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     /// in the other container at the same address, as Firefox does, or at
     /// the link another app opened it with if you haven't left that.
     private func reopen(at row: Int, in container: UUID?) {
-        guard tabs.indices.contains(row) else { return }
+        guard tabs.indices.contains(row), let container else { return }
         let tab = tabs[row]
         guard tab.containerID != container else { return }
         let wasSelected = row == selected
@@ -952,7 +952,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         s.current = { [unowned self] in current }
         s.open = { [unowned self] url, newTab in
             let bookmarked = AppState.shared.bookmarkContainer(for: url)
-            if case .some(let container) = bookmarked,
+            if let container = bookmarked,
                newTab || current == nil || current?.containerID != container {
                 // A bookmark that names its container opens there, whatever
                 // the site's assignment says; in place of an empty tab.
@@ -960,10 +960,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                 openTab(url: url, container: container, at: selected + 1, exempt: true)
                 if let replaced { closeTabsNow(at: IndexSet(integer: replaced)); select(replaced) }
             } else if newTab || current == nil {
-                openTab(url: url, container: current?.containerID, at: selected + 1)
+                openTab(url: url, container: currentContainer, at: selected + 1)
             } else if let tab = current {
                 if bookmarked != nil, let assignment = AppState.shared.assignment(forHost: url.host()),
-                   assignment.container?.id != tab.containerID {
+                   assignment.container.id != tab.containerID {
                     tab.exemptSite = assignment.site
                 }
                 tab.load(url)
@@ -1077,7 +1077,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             select(selected)
             window?.makeFirstResponder(tab.pageResponder)
         } else {
-            openTab(url: url, container: nil)
+            openTab(url: url, container: AppState.shared.defaultContainer.id)
         }
         updateChrome()
     }
@@ -1151,12 +1151,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         tabListItem.animator().isCollapsed.toggle()
     }
 
+    /// The current tab's container, or the first one with no tab.
+    private var currentContainer: UUID { current?.containerID ?? AppState.shared.defaultContainer.id }
+
     @objc func newTab(_ sender: Any?) {
-        openTab(url: nil, container: current?.containerID, at: selected + 1)
+        openTab(url: nil, container: currentContainer, at: selected + 1)
     }
 
     @objc func newTabInContainer(_ sender: NSMenuItem) {
-        openTab(url: nil, container: ContainerMenus.choice(sender), at: selected + 1)
+        guard let container = ContainerMenus.choice(sender) else { return }
+        openTab(url: nil, container: container, at: selected + 1)
     }
 
     @objc func newTemporaryTab(_ sender: Any?) {
@@ -1178,20 +1182,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             current?.exemptSite = nil
             return
         }
-        let container = sender.representedObject as? UUID
-        let name: String
-        if let container {
-            guard let found = AppState.shared.container(container)?.name else { return }
-            guard !Domains.isNoContainer(found) else {
-                Status.show("Sites can't be assigned to a container called \(found): in settings.json it means no container. Rename it.")
-                return
-            }
-            name = found
-        } else {
-            name = Domains.noContainer
-        }
+        guard let container = sender.representedObject as? UUID,
+              let name = AppState.shared.container(container)?.name else { return }
         AppState.shared.assign(host: host, toContainerNamed: name)
-        Status.show(container == nil ? "\(site) will always open in no container." : "\(site) will always open in \(name).")
+        Status.show("\(site) will always open in \(name).")
         if container != current?.containerID {
             reopen(at: selected, in: container)
         } else {
@@ -1230,7 +1224,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         let (saved, temporary, history) = closedTabs.remove(at: index)
         guard let url = URL(string: saved.url) else { return }
         // A closed temporary container's data is gone; a new one stands in.
-        var container = saved.container
+        var container = saved.container ?? AppState.shared.defaultContainer.id
         if temporary, AppState.shared.container(container) == nil {
             container = AppState.shared.newTemporaryContainer().id
         }
@@ -1245,7 +1239,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     /// assigned. A tab already showing it (in that container) comes forward.
     func open(_ url: URL) {
         let bookmarked = AppState.shared.bookmarkContainer(for: url)
-        if bookmarked == nil, Address.isSignIn(url), !AppState.shared.containers.isEmpty,
+        if bookmarked == nil, Address.isSignIn(url), AppState.shared.containers.count > 1,
            AppState.shared.assignment(forHost: url.host()) == nil {
             return openExternal(url, asking: true)
         }
@@ -1262,11 +1256,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     /// `bookmarked`: the container a bookmark puts it in, over the site's.
-    private func openExternal(_ url: URL, asking: Bool, in bookmarked: UUID?? = nil) {
-        let tab = if case .some(let container) = bookmarked {
-            openTab(url: url, container: container, select: false, exempt: true)
+    private func openExternal(_ url: URL, asking: Bool, in bookmarked: UUID? = nil) {
+        let tab = if let bookmarked {
+            openTab(url: url, container: bookmarked, select: false, exempt: true)
         } else {
-            openTab(url: url, container: nil, select: false)
+            openTab(url: url, container: AppState.shared.defaultContainer.id, select: false)
         }
         tab.externalURL = url
         tab.asksContainer = asking
@@ -1564,7 +1558,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             let assignment = AppState.shared.assignment(forHost: host)
             let on = item.representedObject as? String == ContainerMenus.anyChoice
                 ? assignment == nil
-                : assignment != nil && (item.representedObject as? UUID) == assignment?.container?.id
+                : assignment != nil && (item.representedObject as? UUID) == assignment?.container.id
             item.state = on ? .on : .off
             return host != nil
         case #selector(toggleBlockingForSite(_:)):
@@ -1698,16 +1692,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             let history = histories[saved.id]
                 ?? (try? Data(contentsOf: Self.historyFolder.appendingPathComponent(saved.id.uuidString)))
             writtenHistories[saved.id] = history
-            let tab = Tab(url: url, title: saved.title, container: saved.container, host: self, id: saved.id, history: history)
+            let container = AppState.shared.restoredContainer(saved.container)
+            let tab = Tab(url: url, title: saved.title, container: container, host: self, id: saved.id, history: history)
             // Restored where you left it, even if the site is assigned elsewhere.
-            if let assignment = AppState.shared.assignment(forHost: url.host()), assignment.container?.id != saved.container {
+            if let assignment = AppState.shared.assignment(forHost: url.host()), assignment.container.id != container {
                 tab.exemptSite = assignment.site
             }
             tabs.append(tab)
         }
         table.reloadData()
         if tabs.isEmpty {
-            openTab(url: nil, container: nil)
+            openTab(url: nil, container: AppState.shared.defaultContainer.id)
         } else {
             select(min(max(session.selected, 0), tabs.count - 1))
         }
@@ -1789,14 +1784,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             guard let s = tab.saved else { continue }
             saved.append(s)
             histories[s.id] = tab.history
-            if let id = tab.containerID, AppState.shared.isTemporary(id) { temporary.insert(id) }
+            if AppState.shared.isTemporary(tab.containerID) { temporary.insert(tab.containerID) }
         }
         return ClosedWindow(session: Session(tabs: saved, selected: selectedSaved), histories: histories,
                             temporaryContainers: temporary, frame: window?.frame)
     }
 
     func prepareToClose() {
-        let containers = Set(tabs.compactMap(\.containerID))
+        let containers = Set(tabs.map(\.containerID))
         for tab in tabs { tab.close() }
         tabs.removeAll()
         selected = -1
@@ -1897,8 +1892,8 @@ final class TabCell: NSTableCellView {
     }
 }
 
-/// "No Container" plus each container, as menu items carrying the
-/// container's id in `representedObject`.
+/// The containers, as menu items carrying the container's id in
+/// `representedObject`.
 @MainActor
 enum ContainerMenus {
     /// `representedObject` of the "New Temporary Container" item.
@@ -1923,19 +1918,12 @@ enum ContainerMenus {
     }
 
     static func isCurrent(_ item: NSMenuItem, _ container: UUID?) -> Bool {
-        if item.representedObject is String { return false }
-        if let id = item.representedObject as? UUID { return id == container }
-        return container == nil
+        (item.representedObject as? UUID).map { $0 == container } ?? false
     }
 
     static func fill(_ menu: NSMenu, action: Selector, target: AnyObject?, tag: Int = 0, shortcuts: Bool,
                      temporary: Bool = false, any: Bool = false) {
         menu.removeAllItems()
-        let none = NSMenuItem(title: "No Container", action: action, keyEquivalent: shortcuts ? "0" : "")
-        none.keyEquivalentModifierMask = [.control, .command]
-        none.target = target
-        none.tag = tag
-        menu.addItem(none)
         for (i, container) in AppState.shared.containers.enumerated() {
             let key = shortcuts && i < 9 ? String(i + 1) : ""
             let item = NSMenuItem(title: container.name, action: action, keyEquivalent: key)

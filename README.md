@@ -94,7 +94,7 @@ Downloads go to `~/Downloads`: that's all the sandbox lets Twinkle write.
 
 Searches go to DuckDuckGo, and there's no search setting: use DuckDuckGo's `!bang`s (`!g swift`, `! swift` for the first result) or, for keyword searches, Alfred or Raycast.
 
-`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `allowPopups`, `keepTrackingParameters`, and `container` by container name, or `"none"` for no container): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Personal"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
+`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `allowPopups`, `keepTrackingParameters`, and `container` by container name): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Default"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
 
 Tracking parameters come off links, typed addresses and redirects, but not form posts or back/forward. The list is built in (see `Sources/TwinkleCore/TrackingParameters.swift`); `"keepTrackingParameters": true` leaves a site's addresses alone, and on `"*"`, every site's. `globalPrivacyControl: false` stops sending GPC.
 
@@ -108,7 +108,7 @@ File › Import from Safari… copies Safari's history, bookmarks and cookies in
 
 - History is merged into `history.sqlite`: visits add up, pages older than `historyDays` are left out.
 - Bookmarks go into `bookmarks.json` (title, address, folder), which the address bar searches above history. There's no bookmarks bar; edit the file to change them.
-- Cookies go into the container their site always opens in, or no container. Expired ones are skipped.
+- Cookies go into the container their site always opens in, or the first container. Expired ones are skipped.
 
 ### Importing from Chrome
 
@@ -118,7 +118,7 @@ File › Import from Chrome… does the same from a Chrome profile (it asks whic
 
 History › Import Bookmarks… reads the HTML bookmarks file every browser exports (folders are flattened), and History › Export Bookmarks… writes `bookmarks.json` out as one, for other browsers to import.
 
-A bookmark can name the container it opens in, which wins over the site's own `container` in `domains` (`"none"` for no container):
+A bookmark can name the container it opens in, which wins over the site's own `container` in `domains`:
 
 ```json
 [{"title": "Work mail", "url": "https://mail.google.com/", "container": "Work"}]
@@ -140,30 +140,29 @@ History is searched in memory (read from `history.sqlite` once), so typing never
 
 ### Containers
 
-They're the `containers` object in settings.json: each container name is a key, and its value has `id` (keys the cookie jar; keep it), `color`, and optional `appleScriptEnabled` (defaults to `false`). Containers are shown alphabetically by name. Without the key there are no containers, and none of their data is deleted.
+They're the `containers` object in settings.json: each container name is a key, and its value has `id` (keys the cookie jar; keep it), `color`, and optional `appleScriptEnabled` (defaults to `false`). Every tab is in a container. They're listed in the file's order, and the first one is the default: where new windows, links from other apps and imported cookies go, unless a site or bookmark says otherwise. File › New Container… adds one at the end. A settings.json without any containers has an error, like any other: it isn't applied, and none of their data is deleted.
 
 ```json
 {
   "containers": {
-    "Personal": { "id": "E00727EE-…", "color": "#3B82F6" },
+    "Default": { "id": "E00727EE-…", "color": "#3B82F6" },
     "Work": { "id": "8BB4415B-…", "color": "#F97316" }
   },
   "domains": {
-    "example.com": { "container": "Personal" },
+    "example.com": { "container": "Default" },
     "mail.example.com": { "container": "Work" },
-    "corp.io": { "container": "Work" },
-    "news.example": { "container": "none" }
+    "corp.io": { "container": "Work" }
   }
 }
 ```
 
-A `domains` entry covers its subdomains, and the most specific entry wins: here `mail.example.com` opens in Work and the rest of `example.com` in Personal. `"none"` means no container (so no container can be called that), and `""` undoes a parent domain's assignment, letting a subdomain open in whichever container its tab is in. Tools › Always Open This Site In sets it from the menu: No Container, a container, or Any Container to unassign. A link or redirect to an assigned site moves to its container: a fresh tab is replaced, a tab with history keeps its page and the site opens beside it. Form posts, reloads, back/forward and pop-ups (sign-in windows talk to their opener) never move. Nor does a tab you put somewhere yourself with Reopen in Container, Duplicate, Reopen Closed Tab or a restored session.
+A `domains` entry covers its subdomains, and the most specific entry wins: here `mail.example.com` opens in Work and the rest of `example.com` in Default. `""` undoes a parent domain's assignment, letting a subdomain open in whichever container its tab is in. Tools › Always Open This Site In sets it from the menu: a container, or Any Container to unassign. A link or redirect to an assigned site moves to its container: a fresh tab is replaced, a tab with history keeps its page and the site opens beside it. Form posts, reloads, back/forward and pop-ups (sign-in windows talk to their opener) never move. Nor does a tab you put somewhere yourself with Reopen in Container, Duplicate, Reopen Closed Tab or a restored session.
 
-A link from another app opens in no container unless its site is assigned. One that looks like an OAuth sign-in (it has `client_id`, and `redirect_uri` or `response_type`) asks first, before loading anything: ↑/↓ or Tab and Return, the start of a container's name and Return, or just its number, as in `⌃⌘0`–`9`. Escape closes the tab. Where it redirects stays in the container you chose. Until you go elsewhere in a tab another app opened, Reopen in Container starts from the link it was given, so a sign-in that redirected starts afresh.
+A link from another app opens in the first container unless its site is assigned. One that looks like an OAuth sign-in (it has `client_id`, and `redirect_uri` or `response_type`) asks first, if there is more than one container, before loading anything: ↑/↓ or Tab and Return, the start of a container's name and Return, or just its number, as in `⌃⌘1`–`9`. Escape closes the tab. Where it redirects stays in the container you chose. Until you go elsewhere in a tab another app opened, Reopen in Container starts from the link it was given, so a sign-in that redirected starts afresh.
 
 ### AppleScript
 
-The application and each window expose `tabs` (so `tab id "…"` finds a tab in any window), a window its `active tab`, with tab properties `id`, `URL`, `title`, `name` (alias of `title`), `container` (its name, or empty), `loading`, `frames` and `dialog` (both below). Any tab's properties can be read, Chromium-style, which is what launchers like Alfred ask for:
+The application and each window expose `tabs` (so `tab id "…"` finds a tab in any window), a window its `active tab`, with tab properties `id`, `URL`, `title`, `name` (alias of `title`), `container` (its name), `loading`, `frames` and `dialog` (both below). Any tab's properties can be read, Chromium-style, which is what launchers like Alfred ask for:
 
 ```applescript
 tell application "Twinkle" to get {URL, title} of active tab of front window
@@ -220,7 +219,7 @@ The workflow lives in `alfred/`; run that again after changing it, and Alfred of
 
 | | |
 |---|---|
-| `⌘N` new window · `⌘T` new tab (same container) · `⌃⌘0` new tab, no container · `⌃⌘1`–`9` new tab in container · `⌥⌘T` new temporary container | `⌘W` close · `⇧⌘T` reopen closed tab · `⇧⌘N` reopen closed window · `⌘P` print (or Save as PDF, from the print panel) |
+| `⌘N` new window · `⌘T` new tab (same container) · `⌃⌘1`–`9` new tab in container · `⌥⌘T` new temporary container | `⌘W` close · `⇧⌘T` reopen closed tab · `⇧⌘N` reopen closed window · `⌘P` print (or Save as PDF, from the print panel) |
 | `⌘L` address · `⌘I` follow link · `⇧⌘I` focus first field (or the last one typed in) · `⌘F` find · `⌘G` / `⇧⌘G` next / previous | `⌘[` / `⌘]` back / forward · `⌘E` the tab's back/forward list (↑/↓ and Return, or click) · `⌘R` reload · `⇧⌘R` reload from origin |
 | `⌃Tab` recently used tabs (hold `⌃`, tap Tab to go further back, `⇧` reverses, Escape cancels) · `⇧⌘]` / `⇧⌘[` next / previous tab · `⌘1`–`⌘9` jump · `⇧⌘↑` / `⇧⌘↓` move tab up / down | `⌘+` (or `⌘=`) / `⌘-` / `⌘0` zoom, remembered per site · `⌃⌘S` tab list |
 | `⌥⇧⌘⌫` clear cookies and data for this site (Tools menu): everything the tab's container holds for the site, then a reload. For sign-ins that get stuck, like AWS. | `⇧⌘C` copy the page's address · `⌥⇧⌘C` copy it as a Markdown link, `[title](address)` |

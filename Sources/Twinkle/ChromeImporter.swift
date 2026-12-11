@@ -29,7 +29,7 @@ enum ChromeImporter {
         confirm.messageText = "Import from Chrome?"
         confirm.informativeText = """
         History, bookmarks and cookies are copied from Chrome into Twinkle. Cookies for sites that \
-        always open in a container go into that container; the rest have no container. \
+        always open in a container go into that container; the rest go into the first container. \
         Running it again adds anything new and doesn't duplicate.
 
         Chrome keeps the key to its cookies in your Keychain, so macOS will ask whether Twinkle \

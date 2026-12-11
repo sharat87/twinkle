@@ -38,7 +38,7 @@
 			<property name="name" code="pnam" type="text" access="r" description="The page's title (as in Safari).">
 				<cocoa key="scriptTitle"/>
 			</property>
-			<property name="container" code="Tcon" type="text" access="r" description="The container's name, or empty for no container.">
+			<property name="container" code="Tcon" type="text" access="r" description="The container's name.">
 				<cocoa key="scriptContainer"/>
 			</property>
 			<property name="loading" code="Tlod" type="boolean" access="r" description="Is the page still loading?">

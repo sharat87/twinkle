@@ -25,7 +25,7 @@ enum Scripting {
         AppState.shared.reload()
         if AppState.shared.allowsAppleScript(tab.containerID) { return true }
         let name = AppState.shared.container(tab.containerID)?.name
-        fail("The tab is in \(name.map { "the \($0) container" } ?? "no container"), which doesn't allow AppleScript. "
+        fail("The tab is in \(name.map { "the \($0) container" } ?? "a deleted container"), which doesn't allow AppleScript. "
             + "Set \"appleScriptEnabled\": true on a container in settings.json, or open the page with new tab.")
         return false
     }

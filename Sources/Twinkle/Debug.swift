@@ -50,7 +50,7 @@ enum Debug {
                 let container = name == "temporary"
                     ? AppState.shared.newTemporaryContainer()
                     : AppState.shared.containers.first { $0.name.lowercased() == name }
-                c.openTab(url: url, container: container?.id)
+                c.openTab(url: url, container: (container ?? AppState.shared.defaultContainer).id)
             }
         }
         // `./debug.sh external <url>`: as if another app had opened it.

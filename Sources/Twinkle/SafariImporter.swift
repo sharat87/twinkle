@@ -5,7 +5,7 @@ import WebKit
 /// File › Import from Safari…: history into history.sqlite, bookmarks into
 /// bookmarks.json, cookies into the data stores. A cookie for a site that's
 /// assigned to a container goes into that container, so you stay signed in
-/// where the site opens; the rest go to "no container".
+/// where the site opens; the rest go to the first container.
 ///
 /// Safari's files are behind Full Disk Access, which Twinkle has to be given
 /// first (and can be taken away again afterwards).
@@ -16,7 +16,7 @@ enum SafariImporter {
         confirm.messageText = "Import from Safari?"
         confirm.informativeText = """
         History, bookmarks and cookies are copied from Safari into Twinkle. Cookies for sites that \
-        always open in a container go into that container; the rest have no container. \
+        always open in a container go into that container; the rest go into the first container. \
         Running it again adds anything new and doesn't duplicate.
         """
         confirm.addButton(withTitle: "Import")
@@ -89,7 +89,7 @@ enum SafariImporter {
 /// What the Safari and Chrome imports share.
 @MainActor
 enum Importing {
-    /// Each cookie into its site's container (or none). Expired ones and
+    /// Each cookie into its site's container, or the first one. Expired ones and
     /// ones WebKit won't take are skipped.
     static func importCookies(_ cookies: [BrowserCookie]) async -> String {
         let now = Date()
@@ -100,9 +100,9 @@ enum Importing {
                 skipped += 1
                 continue
             }
-            let container = AppState.shared.assignment(forHost: c.host)?.container
-            await AppState.shared.dataStore(for: container?.id).httpCookieStore.setCookie(cookie)
-            perContainer[container?.name ?? "no container", default: 0] += 1
+            let container = AppState.shared.assignment(forHost: c.host)?.container ?? AppState.shared.defaultContainer
+            await AppState.shared.dataStore(for: container.id).httpCookieStore.setCookie(cookie)
+            perContainer[container.name, default: 0] += 1
         }
         let total = perContainer.values.reduce(0, +)
         let breakdown = perContainer.sorted { $0.value > $1.value }.map { "\($0.value) in \($0.key)" }.joined(separator: ", ")

@@ -235,32 +235,45 @@ import CommonCrypto
 
     @Test func containersLiveInTheSameFile() throws {
         let json = ##"{"historyDays": 30, "containers": {"Work": {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF"}}}"##
-        let file = try JSONDecoder().decode(SettingsFile.self, from: Data(json.utf8))
+        let file = try SettingsFile.decode(Data(json.utf8))
         #expect(file.settings.historyDays == 30)
-        #expect(file.containers?.map(\.name) == ["Work"])
+        #expect(file.containers.map(\.name) == ["Work"])
 
-        let missing = try JSONDecoder().decode(SettingsFile.self, from: Data(#"{"historyDays": 30}"#.utf8))
-        #expect(missing.containers == nil)
-
-        let again = try JSONDecoder().decode(SettingsFile.self, from: JSONEncoder().encode(file))
+        let again = try SettingsFile.decode(file.encoded())
         #expect(again == file)
-        let keys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(file)) as! [String: Any]
+        let keys = try JSONSerialization.jsonObject(with: file.encoded()) as! [String: Any]
         #expect(keys["containers"] != nil && keys["search"] == nil && keys["searchURL"] == nil)
         #expect((keys["containers"] as? [String: [String: Any]])?["Work"]?["name"] == nil)
     }
 
-    @Test func nameKeyedContainersDecodeAndEncode() throws {
-        let json = ##"{"containers":{"Work":{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","color":"#F97316","appleScriptEnabled":true},"Personal":{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FE"}}}"##
-        let file = try JSONDecoder().decode(SettingsFile.self, from: Data(json.utf8))
-        #expect(file.containers?.map(\.name) == ["Personal", "Work"])
-        #expect(file.containers?.first?.color == ContainerList.palette[0])
-        #expect(file.containers?.last?.appleScriptEnabled == true)
+    @Test func noContainersIsAnError() {
+        #expect(throws: DecodingError.self) { try SettingsFile.decode(Data(#"{"historyDays": 30}"#.utf8)) }
+        #expect(throws: DecodingError.self) { try SettingsFile.decode(Data(#"{"containers": {}}"#.utf8)) }
+        #expect(throws: EncodingError.self) { try SettingsFile(containers: []).encoded() }
+        let twice = [Container(name: "A", color: "#000000"), Container(name: "A", color: "#000000")]
+        #expect(throws: EncodingError.self) { try SettingsFile(containers: twice).encoded() }
+    }
 
-        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(file)) as! [String: Any]
-        let containers = encoded["containers"] as! [String: [String: Any]]
-        #expect(containers["Work"]?["name"] == nil)
-        #expect(containers["Work"]?["appleScriptEnabled"] as? Bool == true)
-        #expect(containers["Personal"] != nil)
+    @Test func containersKeepTheFilesOrder() throws {
+        let json = ##"""
+        {"domains": {"a.com": {"container": "x"}}, "containers": {
+          "Zeta": {"id": "6F9619FF-8B86-D011-B42D-00C04FC964F1", "color": "#F97316"},
+          "B \"quoted\" {,}": {"id": "6F9619FF-8B86-D011-B42D-00C04FC964F2"},
+          "Alpha": {"id": "6F9619FF-8B86-D011-B42D-00C04FC964F3", "appleScriptEnabled": true}
+        }, "unknown": ["x", {"a": [1, 2]}]}
+        """##
+        let file = try SettingsFile.decode(Data(json.utf8))
+        #expect(file.containers.map(\.name) == ["Zeta", #"B "quoted" {,}"#, "Alpha"])
+        #expect(file.containers.first?.color == "#F97316")
+        #expect(file.containers.last?.appleScriptEnabled == true)
+
+        var more = file
+        more.containers.append(Container(name: "Banking", color: "#22C55E"))
+        let written = try more.encoded()
+        #expect(try SettingsFile.decode(written) == more)
+        let text = String(decoding: written, as: UTF8.self)
+        #expect(text.hasPrefix("{\n  \"containers\" : {\n    \"Zeta\" : {\n      \"appleScriptEnabled\" : false,"))
+        #expect(try JSONSerialization.jsonObject(with: written) is [String: Any])
     }
 }
 
@@ -413,11 +426,11 @@ import CommonCrypto
             "mail.example.com": DomainSettings(container: "Work"),
             "corp.io": DomainSettings(container: "work"),
         ])
-        #expect(domains.assignment(forHost: "example.com", in: containers)?.container?.name == "Personal")
-        #expect(domains.assignment(forHost: "www.example.com", in: containers)?.container?.name == "Personal")
-        #expect(domains.assignment(forHost: "mail.example.com", in: containers)?.container?.name == "Work")
-        #expect(domains.assignment(forHost: "a.mail.example.com", in: containers)?.container?.name == "Work")
-        #expect(domains.assignment(forHost: "WWW.CORP.IO.", in: containers)?.container?.name == "Work")
+        #expect(domains.assignment(forHost: "example.com", in: containers)?.container.name == "Personal")
+        #expect(domains.assignment(forHost: "www.example.com", in: containers)?.container.name == "Personal")
+        #expect(domains.assignment(forHost: "mail.example.com", in: containers)?.container.name == "Work")
+        #expect(domains.assignment(forHost: "a.mail.example.com", in: containers)?.container.name == "Work")
+        #expect(domains.assignment(forHost: "WWW.CORP.IO.", in: containers)?.container.name == "Work")
         #expect(domains.assignment(forHost: "notexample.com", in: containers) == nil)
         #expect(domains.assignment(forHost: nil, in: containers) == nil)
     }
@@ -430,7 +443,7 @@ import CommonCrypto
         ])
         #expect(domains.setContainer("Personal", forHost: "www.corp.io") == "corp.io")
         #expect(domains.entries["corp.io"]?.container == "Personal")
-        #expect(domains.assignment(forHost: "corp.io", in: containers)?.container?.name == "Personal")
+        #expect(domains.assignment(forHost: "corp.io", in: containers)?.container.name == "Personal")
 
         // Clearing removes the entry when there is no inherited default.
         #expect(domains.setContainer(nil, forHost: "corp.io") == "corp.io")
@@ -439,8 +452,8 @@ import CommonCrypto
 
         // Assigning a subdomain preserves its parent's container, and clearing it overrides to none.
         domains.setContainer("Work", forHost: "docs.example.com")
-        #expect(domains.assignment(forHost: "docs.example.com", in: containers)?.container?.name == "Work")
-        #expect(domains.assignment(forHost: "example.com", in: containers)?.container?.name == "Personal")
+        #expect(domains.assignment(forHost: "docs.example.com", in: containers)?.container.name == "Work")
+        #expect(domains.assignment(forHost: "example.com", in: containers)?.container.name == "Personal")
         domains.setContainer(nil, forHost: "docs.example.com")
         #expect(domains.entries["docs.example.com"]?.container == "")
         #expect(domains.assignment(forHost: "docs.example.com", in: containers) == nil)
@@ -449,35 +462,11 @@ import CommonCrypto
 
         // Wildcard container default.
         var withDefault = Domains(["*": DomainSettings(container: "Personal")])
-        #expect(withDefault.assignment(forHost: "any.example", in: containers)?.container?.name == "Personal")
+        #expect(withDefault.assignment(forHost: "any.example", in: containers)?.container.name == "Personal")
         withDefault.setContainer(nil, forHost: "plain.example")
         #expect(withDefault.assignment(forHost: "plain.example", in: containers) == nil)
         withDefault.setContainer("Personal", forHost: "plain.example")
         #expect(withDefault.entries["plain.example"] == nil)
-    }
-
-    @Test func noContainer() {
-        var domains = Domains([
-            "example.com": DomainSettings(container: "Personal"),
-            "plain.example.com": DomainSettings(container: "None"),
-        ])
-        let plain = domains.assignment(forHost: "a.plain.example.com", in: containers)
-        #expect(plain != nil && plain?.container == nil && plain?.site == "plain.example.com")
-        #expect(domains.assignment(forHost: "example.com", in: containers)?.container?.name == "Personal")
-
-        domains.setContainer(Domains.noContainer, forHost: "corp.io")
-        #expect(domains.entries["corp.io"]?.container == "none")
-        #expect(domains.assignment(forHost: "corp.io", in: containers)?.container == nil)
-        #expect(domains.assignment(forHost: "corp.io", in: containers) != nil)
-
-        // Unassigning a subdomain of a no-container site overrides it to any container.
-        domains.setContainer(nil, forHost: "x.plain.example.com")
-        #expect(domains.entries["x.plain.example.com"]?.container == "")
-        #expect(domains.assignment(forHost: "x.plain.example.com", in: containers) == nil)
-
-        // Matching the inherited "none" stores nothing.
-        domains.setContainer("none", forHost: "x.plain.example.com")
-        #expect(domains.entries["x.plain.example.com"] == nil)
     }
 }
 
@@ -486,9 +475,9 @@ import CommonCrypto
 
     @Test func findsTheNamedContainer() throws {
         #expect(Bookmark(title: "", url: "https://a.com/").target(in: [personal]) == nil)
-        #expect(Bookmark(title: "", url: "https://a.com/", container: "Personal").target(in: [personal]) == .some(personal))
-        #expect(Bookmark(title: "", url: "https://a.com/", container: "personal").target(in: [personal]) == .some(personal))
-        #expect(Bookmark(title: "", url: "https://a.com/", container: "None").target(in: [personal]) == .some(nil))
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "Personal").target(in: [personal]) == personal)
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "personal").target(in: [personal]) == personal)
+        #expect(Bookmark(title: "", url: "https://a.com/", container: "None").target(in: [personal]) == nil)
         #expect(Bookmark(title: "", url: "https://a.com/", container: "Work").target(in: [personal]) == nil)
         #expect(Bookmark(title: "", url: "https://a.com/", container: "").target(in: [personal]) == nil)
     }
@@ -526,9 +515,9 @@ import CommonCrypto
         d.entries = ["example.com": DomainSettings(zoom: 0.8), "docs.example.com": DomainSettings()]
         #expect(d.zoom(forHost: "docs.example.com") == 0.8)
 
-        let file = try JSONDecoder().decode(SettingsFile.self, from: Data(#"{"domains": {"a.com": {"zoom": 0.8}}}"#.utf8))
+        let file = try SettingsFile.decode(Data(##"{"domains": {"a.com": {"zoom": 0.8}}, "containers": {"A": {"id": "6F9619FF-8B86-D011-B42D-00C04FC964F1"}}}"##.utf8))
         #expect(file.domains.zoom(forHost: "a.com") == 0.8)
-        let none = try JSONDecoder().decode(SettingsFile.self, from: Data("{}".utf8))
+        let none = try SettingsFile.decode(Data(##"{"containers": {"A": {"id": "6F9619FF-8B86-D011-B42D-00C04FC964F1"}}}"##.utf8))
         #expect(none.domains.entries.isEmpty)
     }
 
