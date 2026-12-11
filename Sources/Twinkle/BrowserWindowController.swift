@@ -1567,6 +1567,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     // MARK: Keys
 
+    /// A key the page didn't `preventDefault()` comes back from the web view
+    /// and travels up the responder chain to here, the end of it, where
+    /// AppKit beeps. Pages often act on keys without saying so (hotkeys, or
+    /// Enter starting a navigation), so a key typed into the page ends here
+    /// quietly. Everywhere else, like the address field, still beeps.
+    override func noResponder(for eventSelector: Selector) {
+        if eventSelector == #selector(NSResponder.keyDown(with:)), window?.firstResponder is WKWebView { return }
+        super.noResponder(for: eventSelector)
+    }
+
     /// ⌃Tab and ⌃⇧Tab, which menus can't reliably claim from the web view,
     /// and letting go of ⌃ (or Escape) to end them.
     private func installKeyMonitor() {
