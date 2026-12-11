@@ -471,10 +471,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         closeTabs(at: IndexSet(integer: index))
     }
 
-    /// Closes several tabs at once; each can come back with Reopen Closed
-    /// Tab. If the front tab goes, the tab that opened it takes its place
-    /// if it's still open, or else the one above the closed ones.
+    /// Closes several tabs at once, letting pages with `beforeunload` handlers
+    /// ask first. Tabs that can close right away go together; any waiting on
+    /// `beforeunload` close in `tabWantsClose(_:)` if allowed.
     func closeTabs(at indices: IndexSet) {
+        let indices = indices.filteredIndexSet { tabs.indices.contains($0) }
+        guard !indices.isEmpty else { return }
+        var immediate = IndexSet()
+        for i in indices where tabs[i].tryClose() {
+            immediate.insert(i)
+        }
+        if !immediate.isEmpty { closeTabsNow(at: immediate) }
+    }
+
+    /// Tears down tabs immediately; each can come back with Reopen Closed Tab.
+    /// If the front tab goes, the tab that opened it takes its place if it's
+    /// still open, or else the one above the closed ones.
+    private func closeTabsNow(at indices: IndexSet) {
         let indices = indices.filteredIndexSet { tabs.indices.contains($0) }
         guard let first = indices.first else { return }
         let closing = indices.map { tabs[$0] }
@@ -632,10 +645,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         return tab.webView
     }
 
-    /// A page closing itself (window.close()), usually a pop-up done with
-    /// sign-in or the like: back to the tab that opened it.
+    /// A page closing itself (window.close()), or `_tryClose` succeeding:
+    /// back to the tab that opened it.
     func tabWantsClose(_ tab: Tab) {
-        if let i = index(of: tab) { closeTab(at: i) }
+        if let i = index(of: tab) { closeTabsNow(at: IndexSet(integer: i)) }
+    }
+
+    func tabNeedsAttention(_ tab: Tab) {
+        guard let i = index(of: tab), i != selected, current?.hasBeforeUnloadDialog != true else { return }
+        select(i)
     }
 
     /// A fresh tab is replaced by one in the right container; a tab with a
@@ -648,7 +666,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         if fresh {
             new.externalURL = tab.externalURL
             new.opener = tab.opener
-            closeTab(at: i)
+            closeTabsNow(at: IndexSet(integer: i))
             if front { select(i) }
         }
     }
@@ -922,7 +940,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         new.externalURL = tab.externalURL
         new.staysInContainer = true
         new.opener = tab.opener
-        closeTab(at: row)
+        closeTabsNow(at: IndexSet(integer: row))
         if wasSelected { select(row) }
     }
 
@@ -940,7 +958,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                 // the site's assignment says; in place of an empty tab.
                 let replaced = newTab ? nil : current.flatMap { $0.url == nil ? index(of: $0) : nil }
                 openTab(url: url, container: container, at: selected + 1, exempt: true)
-                if let replaced { closeTab(at: replaced); select(replaced) }
+                if let replaced { closeTabsNow(at: IndexSet(integer: replaced)); select(replaced) }
             } else if newTab || current == nil {
                 openTab(url: url, container: current?.containerID, at: selected + 1)
             } else if let tab = current {

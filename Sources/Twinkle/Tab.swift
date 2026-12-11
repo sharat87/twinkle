@@ -117,6 +117,8 @@ protocol TabHost: AnyObject {
     func tab(_ tab: Tab, open url: URL, inBackground: Bool)
     func tab(_ tab: Tab, popupWith configuration: WKWebViewConfiguration) -> WKWebView?
     func tabWantsClose(_ tab: Tab)
+    /// The tab has a `beforeunload` dialog waiting for an answer.
+    func tabNeedsAttention(_ tab: Tab)
     /// The tab tried to go to a site that always opens in another container.
     func tab(_ tab: Tab, open url: URL, inAssigned container: UUID?)
     /// You chose where a sign-in link opens (see `asksContainer`).
@@ -445,6 +447,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func close() {
+        closing = false
         failScriptCalls("The page closed before the script finished.")
         scriptFrames = []
         let open = dialogs
@@ -940,6 +943,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if closing {
+            host?.tabWantsClose(self)
+            return
+        }
         failScriptCalls("The page crashed before the script finished; it's loading again.")
         webView.reload()
     }
@@ -1142,6 +1149,49 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
         show(Dialogs.prompt(prompt, defaultText: defaultText, from: frame.securityOrigin.host, done: completionHandler))
+    }
+
+    /// `beforeunload`: the page asks whether to leave, on navigation or tab
+    /// close. WKUIDelegate SPI; the page's own message is ignored, as other
+    /// browsers do.
+    @objc(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
+    func webView(_ webView: WKWebView, runBeforeUnloadConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        show(Dialogs.leavePage(from: frame.securityOrigin.host) { [weak self] leave in
+            if !leave { self?.closing = false }
+            completionHandler(leave)
+        })
+        host?.tabNeedsAttention(self)
+    }
+
+    /// A `_tryClose` check is waiting on the page's `beforeunload` handler.
+    private var closing = false
+
+    /// Whether a `beforeunload` confirmation dialog is currently up.
+    var hasBeforeUnloadDialog: Bool { dialogs.contains(where: \.isBeforeUnload) }
+
+    /// Whether closing this tab should tear it down right away instead of
+    /// asking `beforeunload`: nothing loaded, an error page, a JS dialog
+    /// already up (including `beforeunload`, so a second Close Tab closes it),
+    /// or a close check already in flight.
+    var shouldCloseImmediately: Bool {
+        webView == nil || isBlank || showingErrorPage || closing || dialogs.contains { $0.fromScript != nil }
+    }
+
+    /// Asks WebKit whether the page can close right away. Returns `true` if
+    /// it can (nothing loaded, a JS dialog is already up, a close check is
+    /// already in flight, or WebKit says no `beforeunload` handler needs to
+    /// run). Returns `false` while `beforeunload` is running; if the page
+    /// allows closing, WebKit calls `webViewDidClose(_:)`.
+    func tryClose() -> Bool {
+        guard let webView, !shouldCloseImmediately else { return true }
+        let selector = NSSelectorFromString("_tryClose")
+        guard webView.responds(to: selector) else { return true }
+        typealias TryClose = @convention(c) (AnyObject, Selector) -> ObjCBool
+        let fn = unsafeBitCast(webView.method(for: selector), to: TryClose.self)
+        if fn(webView, selector).boolValue { return true }
+        closing = true
+        return false
     }
 
     /// Focus First Field: the one last typed in, else the first.

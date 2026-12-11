@@ -25,6 +25,16 @@ enum Dialogs {
         return dialog
     }
 
+    static func leavePage(from host: String?, done: @escaping (Bool) -> Void) -> PageDialog {
+        let site = host.flatMap { $0.isEmpty ? nil : $0 }
+        let message = "Changes you made may not be saved."
+        let dialog = PageDialog(title: "Leave \(site ?? "this page")?", message: message,
+                                ok: "Leave", cancel: "Stay", done: done)
+        dialog.fromScript = message
+        dialog.isBeforeUnload = true
+        return dialog
+    }
+
     /// HTTP Basic/Digest sign-in. Plain fields, so password managers'
     /// auto-type works on them.
     static func credentials(host: String, realm: String?,
@@ -80,6 +90,8 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     var isAppPrompt = false
     /// Asking to open a blocked pop-up, so a page can't stack up more of them.
     var isPopupPrompt = false
+    /// `beforeunload` confirmation; closing the tab again while it's up closes it.
+    var isBeforeUnload = false
     /// The message of the page's own alert, confirm or prompt, which
     /// AppleScript may read and answer; nil for Twinkle's dialogs and sign-ins.
     var fromScript: String?
