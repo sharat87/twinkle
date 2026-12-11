@@ -472,12 +472,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     /// Closes several tabs at once; each can come back with Reopen Closed
-    /// Tab. If the front tab goes, the first tab after the closed ones
-    /// takes its place, or the one above them with `above`.
-    func closeTabs(at indices: IndexSet, above: Bool = false) {
+    /// Tab. If the front tab goes, the tab that opened it takes its place
+    /// if it's still open, or else the one above the closed ones.
+    func closeTabs(at indices: IndexSet) {
         let indices = indices.filteredIndexSet { tabs.indices.contains($0) }
-        guard let last = indices.last else { return }
+        guard let first = indices.first else { return }
         let closing = indices.map { tabs[$0] }
+        let frontOpener = indices.contains(selected) ? tabs[selected].opener : nil
         for tab in closing {
             let temporary = AppState.shared.isTemporary(tab.containerID)
             if let saved = tab.saved {
@@ -499,8 +500,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         }
         let next: Int
         if indices.contains(selected) {
-            let after = min(last + 1 - indices.count, tabs.count - 1)
-            next = above ? max(indices.first! - 1, 0) : after
+            next = frontOpener.flatMap(index(of:)) ?? max(first - 1, 0)
         } else {
             next = selected - indices.count(in: 0..<max(selected, 0))
         }
@@ -618,11 +618,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         // Whatever the page offers: a link, a frame, a hint.
         guard Address.mayOpenFromPage(url) else { return }
         let at = (index(of: tab) ?? tabs.count - 1) + 1
-        openTab(url: url, container: tab.containerID, at: at, select: !inBackground)
+        openTab(url: url, container: tab.containerID, at: at, select: !inBackground).opener = tab
     }
 
     func tab(_ opener: Tab, popupWith configuration: WKWebViewConfiguration) -> WKWebView? {
         let tab = Tab(popupConfiguration: configuration, container: opener.containerID, host: self)
+        tab.opener = opener
         let at = (index(of: opener) ?? tabs.count - 1) + 1
         tabs.insert(tab, at: at)
         if at <= selected { selected += 1 }
@@ -631,10 +632,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         return tab.webView
     }
 
-    /// A page closing itself (window.close()) is usually a popup done with
-    /// sign-in or the like, so land on the tab above: the one that opened it.
+    /// A page closing itself (window.close()), usually a pop-up done with
+    /// sign-in or the like: back to the tab that opened it.
     func tabWantsClose(_ tab: Tab) {
-        if let i = index(of: tab) { closeTabs(at: IndexSet(integer: i), above: true) }
+        if let i = index(of: tab) { closeTab(at: i) }
     }
 
     /// A fresh tab is replaced by one in the right container; a tab with a
@@ -646,6 +647,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         let new = openTab(url: url, container: container, at: i + 1, select: front)
         if fresh {
             new.externalURL = tab.externalURL
+            new.opener = tab.opener
             closeTab(at: i)
             if front { select(i) }
         }
@@ -919,6 +921,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                           title: tab.title, exempt: true)
         new.externalURL = tab.externalURL
         new.staysInContainer = true
+        new.opener = tab.opener
         closeTab(at: row)
         if wasSelected { select(row) }
     }

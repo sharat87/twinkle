@@ -181,6 +181,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// When the tab last came to the front, in the window's own count:
     /// the order ⌃Tab goes back through.
     var selectedAt = 0
+    /// The tab whose page opened this one (a link to a new tab, a
+    /// pop-up), so closing this one goes back there. Not New Tab.
+    weak var opener: Tab?
 
     /// Opened by a page (window.open). Stays in its opener's container even
     /// on assigned sites, since sign-in pop-ups talk back to their opener.
