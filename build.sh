@@ -89,8 +89,8 @@ icon=.build/AppIcon.icns
 cp "$icon" "$stage/Contents/Resources/AppIcon.icns"
 if [[ -n "$unsafe" ]]; then
   # Its own identifier (Integrity.unsafeBundleID), and none of the
-  # entitlements that reach outside its container: not the usual Twinkle's
-  # old data, nor Safari's or Chrome's. Only /tmp, for the profile.
+  # entitlements that reach outside its container: not Safari's or Chrome's
+  # data. Only /tmp, for the profile.
   plist="$stage/Contents/Info.plist"
   # LaunchServices strips --args when `open` is called from inside a Seatbelt
   # sandbox (e.g. an agent harness), so also record the test profile in
@@ -100,8 +100,7 @@ if [[ -n "$unsafe" ]]; then
     -c "Add :TwinkleProfile string $profile" "$plist"
   entitlements=".build/Twinkle-unsafe.entitlements"
   cp Resources/Twinkle.entitlements "$entitlements"
-  /usr/libexec/PlistBuddy -c "Delete :com.apple.security.temporary-exception.files.home-relative-path.read-only" \
-    -c "Delete :com.apple.security.temporary-exception.files.home-relative-path.read-write" "$entitlements"
+  /usr/libexec/PlistBuddy -c "Delete :com.apple.security.temporary-exception.files.home-relative-path.read-only" "$entitlements"
   codesign --force --options runtime --entitlements "$entitlements" --sign - "$stage" >/dev/null
 else
   # Sandboxed, signed with the identity checked above.

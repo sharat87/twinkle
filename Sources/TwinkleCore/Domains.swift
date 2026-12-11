@@ -83,17 +83,6 @@ public struct Domains: Codable, Equatable, Sendable {
         entries[target] = entry.isEmpty ? nil : entry
     }
 
-    /// Sets `setting` for `host`'s site (nil removes it). The entry that
-    /// already decides it for `host` is the one changed, so a level set on
-    /// www.example.com stays the same across example.com. Entries left empty
-    /// are removed. Returns the key it was stored under.
-    @discardableResult
-    public mutating func set<T>(_ setting: WritableKeyPath<DomainSettings, T?>, _ value: T?, forHost host: String) -> String {
-        let target = key(for: host, having: setting) ?? Hosts.siteKey(host)
-        setEntry(setting, value, on: target)
-        return target
-    }
-
     public func zoom(forHost host: String?) -> Double {
         value(\.zoom, forHost: host) ?? 1
     }

@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The `id` is what the engine's data store is keyed on, so renaming or
 /// recolouring a container keeps its data.
-public struct Container: Codable, Equatable, Identifiable, Sendable {
+public struct Container: Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     /// `#RRGGBB`.
@@ -22,20 +22,11 @@ public struct Container: Codable, Equatable, Identifiable, Sendable {
         self.color = color
         self.appleScriptEnabled = appleScriptEnabled
     }
-
-    enum CodingKeys: String, CodingKey { case id, name, color, appleScriptEnabled }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        name = try c.decode(String.self, forKey: .name)
-        color = try c.decodeIfPresent(String.self, forKey: .color) ?? ContainerList.palette[0]
-        appleScriptEnabled = try c.decodeIfPresent(Bool.self, forKey: .appleScriptEnabled) ?? false
-    }
 }
 
-/// The `containers` in settings.json.
-public struct ContainerList: Codable, Equatable, Sendable {
+/// Containers, for the colour a new one gets, and the two a new settings.json
+/// starts with.
+public struct ContainerList: Equatable, Sendable {
     public var containers: [Container]
 
     public init(containers: [Container]) {

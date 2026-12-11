@@ -60,8 +60,9 @@ public enum Address {
             guard !scheme.isEmpty, scheme.allSatisfy({ $0.isLetter || $0.isNumber || "+.-".contains($0) }) else { return nil }
             return URL(string: input)
         }
-        guard let host = host(of: input), looksLikeHost(host, hasPort: hasPort(input)) else { return nil }
-        let scheme = isLocal(host) ? "http" : "https"
+        guard let authority = authority(of: input),
+              looksLikeHost(authority.host, hasPort: authority.hasPort) else { return nil }
+        let scheme = isLocal(authority.host) ? "http" : "https"
         return URL(string: "\(scheme)://\(input)")
     }
 
@@ -106,53 +107,51 @@ public enum Address {
                   let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
                   let host = parts.host, !host.isEmpty else { return nil }
             if let port = parts.port, !(1...65535).contains(port) { return nil }
-            guard isValidSelectedHost(host.lowercased(), requireTLD: false, hasPort: parts.port != nil) else { return nil }
+            guard looksLikeHost(host.lowercased(), hasPort: parts.port != nil, requireTLD: false) else { return nil }
             return url
         }
-
-        // Bare host/path: reject user@host (email addresses) and invalid ports.
-        var authority = Substring(input)
-        if let end = authority.firstIndex(where: { "/?#".contains($0) }) { authority = authority[..<end] }
-        guard !authority.isEmpty, !authority.contains("@") else { return nil }
-
-        let host: String
-        let hasPort: Bool
-        if authority.hasPrefix("[") {
-            guard let close = authority.firstIndex(of: "]") else { return nil }
-            host = String(authority[...close]).lowercased()
-            let rest = authority[authority.index(after: close)...]
-            if rest.isEmpty {
-                hasPort = false
-            } else {
-                guard rest.hasPrefix(":"), isValidPort(rest.dropFirst()) else { return nil }
-                hasPort = true
-            }
-        } else if let colon = authority.firstIndex(of: ":") {
-            guard isValidPort(authority[authority.index(after: colon)...]) else { return nil }
-            host = String(authority[..<colon]).lowercased()
-            hasPort = true
-        } else {
-            host = String(authority).lowercased()
-            hasPort = false
-        }
-
-        guard isValidSelectedHost(host, requireTLD: true, hasPort: hasPort) else { return nil }
-        let scheme = isLocal(host) ? "http" : "https"
+        // A bare host and path, but not user@host: that's an email address.
+        guard !input.prefix(while: { !"/?#".contains($0) }).contains("@"),
+              let authority = authority(of: input),
+              looksLikeHost(authority.host, hasPort: authority.hasPort) else { return nil }
+        let scheme = isLocal(authority.host) ? "http" : "https"
         return URL(string: "\(scheme)://\(input)")
     }
 
-    private static func isValidPort(_ port: Substring) -> Bool {
-        !port.isEmpty && port.count <= 5 && port.allSatisfy(\.isNumber)
-            && (Int(port).map { (1...65535).contains($0) } ?? false)
+    private static func truncateLabel(_ text: String, maxLength: Int = 50) -> String {
+        text.count > maxLength ? String(text.prefix(maxLength - 1)) + "…" : text
     }
 
-    private static func isIPv6Literal(_ host: String) -> Bool {
-        guard host.hasPrefix("["), host.hasSuffix("]") else { return false }
-        let inner = host.dropFirst().dropLast()
-        return inner.contains(":") && !inner.isEmpty && inner.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
+    /// The host (lowercased) of something like `user@example.com:8080/path?q#f`,
+    /// and whether it has a port. nil when the port isn't one.
+    static func authority(of input: String) -> (host: String, hasPort: Bool)? {
+        var rest = Substring(input)
+        if let end = rest.firstIndex(where: { "/?#".contains($0) }) { rest = rest[..<end] }
+        if let at = rest.lastIndex(of: "@") { rest = rest[rest.index(after: at)...] }
+        var port: Substring?
+        if rest.hasPrefix("[") {
+            // IPv6 literal.
+            guard let close = rest.firstIndex(of: "]") else { return nil }
+            let after = rest[rest.index(after: close)...]
+            if !after.isEmpty {
+                guard after.hasPrefix(":") else { return nil }
+                port = after.dropFirst()
+            }
+            rest = rest[...close]
+        } else if let colon = rest.firstIndex(of: ":") {
+            port = rest[rest.index(after: colon)...]
+            rest = rest[..<colon]
+        }
+        if let port {
+            guard port.count <= 5, port.allSatisfy(\.isNumber), let n = Int(port), (1...65535).contains(n) else { return nil }
+        }
+        return rest.isEmpty ? nil : (String(rest).lowercased(), port != nil)
     }
 
-    private static func isValidSelectedHost(_ host: String, requireTLD: Bool, hasPort: Bool) -> Bool {
+    /// `localhost`, an IP address, or dot-separated names ending in a
+    /// plausible TLD (`requireTLD`); a single word only with a port, like
+    /// `myserver:8080`.
+    static func looksLikeHost(_ host: String, hasPort: Bool, requireTLD: Bool = true) -> Bool {
         if host == "localhost" || isIPv4(host) || isIPv6Literal(host) { return true }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         let validLabels = labels.allSatisfy { label in
@@ -169,45 +168,10 @@ public enum Address {
         return (tld.count >= 2 && tld.allSatisfy(\.isLetter)) || (tld.hasPrefix("xn--") && tld.count > 4)
     }
 
-    private static func truncateLabel(_ text: String, maxLength: Int = 50) -> String {
-        text.count > maxLength ? String(text.prefix(maxLength - 1)) + "…" : text
-    }
-
-    /// The host part of something like `user@example.com:8080/path?q#f`.
-    static func host(of input: String) -> String? {
-        var rest = Substring(input)
-        if let end = rest.firstIndex(where: { "/?#".contains($0) }) { rest = rest[..<end] }
-        if let at = rest.lastIndex(of: "@") { rest = rest[rest.index(after: at)...] }
-        if rest.hasPrefix("[") {
-            // IPv6 literal.
-            guard let close = rest.firstIndex(of: "]") else { return nil }
-            return String(rest[...close])
-        }
-        if let colon = rest.firstIndex(of: ":") {
-            let port = rest[rest.index(after: colon)...]
-            guard !port.isEmpty, port.allSatisfy(\.isNumber) else { return nil }
-            rest = rest[..<colon]
-        }
-        return rest.isEmpty ? nil : String(rest).lowercased()
-    }
-
-    static func hasPort(_ input: String) -> Bool {
-        guard let h = host(of: input) else { return false }
-        return input.lowercased().contains(h + ":")
-    }
-
-    static func looksLikeHost(_ host: String, hasPort: Bool) -> Bool {
-        if host == "localhost" || host.hasPrefix("[") || isIPv4(host) { return true }
-        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        let validLabels = labels.allSatisfy { label in
-            !label.isEmpty && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
-        }
-        guard validLabels else { return false }
-        // A single word with a port, like `myserver:8080`.
-        if labels.count == 1 { return hasPort }
-        // `example.com`; the last label has to be a plausible TLD.
-        guard let tld = labels.last, tld.count >= 2, tld.allSatisfy(\.isLetter) else { return false }
-        return true
+    private static func isIPv6Literal(_ host: String) -> Bool {
+        guard host.hasPrefix("["), host.hasSuffix("]") else { return false }
+        let inner = host.dropFirst().dropLast()
+        return inner.contains(":") && inner.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
     }
 
     static func isIPv4(_ host: String) -> Bool {

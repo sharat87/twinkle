@@ -4,12 +4,11 @@ import SQLite3
 /// Reading Safari's history, bookmarks and cookies, for a one-off import.
 /// macOS keeps these files behind Full Disk Access.
 public enum Safari {
-    public static var home: URL { Home.url }
-    public static var historyFile: URL { home.appendingPathComponent("Library/Safari/History.db") }
-    public static var bookmarksFile: URL { home.appendingPathComponent("Library/Safari/Bookmarks.plist") }
+    public static var historyFile: URL { Home.url.appendingPathComponent("Library/Safari/History.db") }
+    public static var bookmarksFile: URL { Home.url.appendingPathComponent("Library/Safari/Bookmarks.plist") }
     public static var cookieFiles: [URL] {
-        [home.appendingPathComponent("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies"),
-         home.appendingPathComponent("Library/Cookies/Cookies.binarycookies")]
+        [Home.url.appendingPathComponent("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies"),
+         Home.url.appendingPathComponent("Library/Cookies/Cookies.binarycookies")]
     }
 
     public typealias Failure = ImportFailure
@@ -21,33 +20,22 @@ public enum Safari {
     /// latest title. Read from a copy, since Safari keeps the database open.
     public static func history(from file: URL = historyFile) throws -> [HistoryEntry] {
         try SQLiteCopy.read(file, name: "Safari's History.db") { db in
-            try readHistory(db)
+            var entries: [HistoryEntry] = []
+            try SQLiteCopy.rows(db, """
+            SELECT i.url, i.visit_count, MAX(v.visit_time),
+                   (SELECT title FROM history_visits t WHERE t.history_item = i.id AND t.title != ''
+                    ORDER BY t.visit_time DESC LIMIT 1)
+            FROM history_items i JOIN history_visits v ON v.history_item = i.id
+            GROUP BY i.id
+            """, name: "Safari's History.db") { s in
+                let url = SQLiteCopy.text(s, 0)
+                guard isWebAddress(url) else { return }
+                entries.append(HistoryEntry(
+                    url: url, title: SQLiteCopy.text(s, 3), visits: max(1, Int(sqlite3_column_int64(s, 1))),
+                    lastVisit: Date(timeIntervalSinceReferenceDate: sqlite3_column_double(s, 2))))
+            }
+            return entries
         }
-    }
-
-    private static func readHistory(_ db: OpaquePointer?) throws -> [HistoryEntry] {
-        let sql = """
-        SELECT i.url, i.visit_count, MAX(v.visit_time),
-               (SELECT title FROM history_visits t WHERE t.history_item = i.id AND t.title != ''
-                ORDER BY t.visit_time DESC LIMIT 1)
-        FROM history_items i JOIN history_visits v ON v.history_item = i.id
-        GROUP BY i.id
-        """
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw Failure.format("Safari's history isn't laid out as expected: \(String(cString: sqlite3_errmsg(db)))")
-        }
-        defer { sqlite3_finalize(statement) }
-        var entries: [HistoryEntry] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            func text(_ i: Int32) -> String { sqlite3_column_text(statement, i).map { String(cString: $0) } ?? "" }
-            let url = text(0)
-            guard url.hasPrefix("http://") || url.hasPrefix("https://") else { continue }
-            entries.append(HistoryEntry(
-                url: url, title: text(3), visits: max(1, Int(sqlite3_column_int64(statement, 1))),
-                lastVisit: Date(timeIntervalSinceReferenceDate: sqlite3_column_double(statement, 2))))
-        }
-        return entries
     }
 
     // MARK: Bookmarks
@@ -66,7 +54,7 @@ public enum Safari {
         func walk(_ node: [String: Any]) {
             switch node["WebBookmarkType"] as? String {
             case "WebBookmarkTypeLeaf":
-                guard let url = node["URLString"] as? String, url.hasPrefix("http://") || url.hasPrefix("https://") else { return }
+                guard let url = node["URLString"] as? String, isWebAddress(url) else { return }
                 let title = (node["URIDictionary"] as? [String: Any])?["title"] as? String ?? ""
                 found.append(Bookmark(title: title, url: url))
             case "WebBookmarkTypeList":

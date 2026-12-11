@@ -24,16 +24,6 @@
 		<string>/Library/Cookies/</string>
 		<string>/Library/Application Support/Google/Chrome/</string>
 	</array>
-	<!-- Where an unsandboxed Twinkle kept its data, moved into the
-	     container at the first sandboxed launch (Migration.swift). -->
-	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
-	<array>
-		<string>/Library/Application Support/Twinkle/</string>
-		<string>/Library/WebKit/dev.twinkle.Twinkle/</string>
-		<string>/Library/HTTPStorages/dev.twinkle.Twinkle/</string>
-		<string>/Library/HTTPStorages/dev.twinkle.Twinkle.binarycookies</string>
-		<string>/Library/Caches/dev.twinkle.Twinkle/</string>
-	</array>
 	<!-- Test profiles (the profile argument), which must be under /tmp. -->
 	<key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
 	<array>

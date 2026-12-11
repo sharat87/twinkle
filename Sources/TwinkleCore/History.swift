@@ -14,8 +14,6 @@ public struct HistoryEntry: Equatable, Sendable {
         self.visits = visits
         self.lastVisit = lastVisit
     }
-
-    public var host: String { URL(string: url)?.host(percentEncoded: false) ?? "" }
 }
 
 /// `history.sqlite`: every page visited, one row per address. SQLite in WAL
@@ -26,26 +24,23 @@ public final class History {
 
     public enum Failure: Error { case open(String), sql(String) }
 
-    public init(path: String, readOnly: Bool = false) throws {
-        let flags = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
-        guard sqlite3_open_v2(path, &db, flags | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else {
+    public init(path: String) throws {
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else {
             let message = db.map { String(cString: sqlite3_errmsg($0)) } ?? "can't open"
             sqlite3_close(db)
             throw Failure.open(message)
         }
         sqlite3_busy_timeout(db, 500)
-        if !readOnly {
-            try exec("""
-            PRAGMA journal_mode = WAL;
-            CREATE TABLE IF NOT EXISTS pages (
-                url TEXT PRIMARY KEY,
-                title TEXT NOT NULL DEFAULT '',
-                visits INTEGER NOT NULL DEFAULT 0,
-                last_visit REAL NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS pages_last_visit ON pages (last_visit);
-            """)
-        }
+        try exec("""
+        PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS pages (
+            url TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT '',
+            visits INTEGER NOT NULL DEFAULT 0,
+            last_visit REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS pages_last_visit ON pages (last_visit);
+        """)
     }
 
     deinit { sqlite3_close(db) }

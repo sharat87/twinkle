@@ -136,8 +136,6 @@ public final class HistoryIndex {
         }
     }
 
-    public var count: Int { items.count }
-
     /// An address as it's typed: lowercased, no scheme, no `www.`, no
     /// trailing slash on a site's root.
     public static func bare(_ url: String) -> String {
@@ -240,10 +238,4 @@ public final class HistoryIndex {
         return score
     }
 
-    /// How often and how lately: visits count less the more there are, and
-    /// a visit a month ago counts about a quarter of one today.
-    public static func frecency(_ e: HistoryEntry, now: Date) -> Double {
-        let days = max(0, now.timeIntervalSince(e.lastVisit) / 86_400)
-        return log2(1 + Double(e.visits)) * (1 / (1 + days / 10))
-    }
 }

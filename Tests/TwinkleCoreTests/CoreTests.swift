@@ -207,14 +207,6 @@ import CommonCrypto
 }
 
 @Suite struct SessionTests {
-    @Test func decodesLegacySingleWindow() throws {
-        let tab = SavedTab(url: "https://example.com", title: "Example", container: nil)
-        let data = try JSONEncoder().encode(Session(tabs: [tab], selected: 0))
-        let sessions = try JSONDecoder().decode(WindowSessions.self, from: data)
-        #expect(sessions.windows == [Session(tabs: [tab], selected: 0)])
-        #expect(sessions.selected == 0)
-    }
-
     @Test func roundTripsMultipleWindows() throws {
         let sessions = WindowSessions(windows: [
             Session(tabs: [], selected: 0),
@@ -486,13 +478,6 @@ import CommonCrypto
         // Matching the inherited "none" stores nothing.
         domains.setContainer("none", forHost: "x.plain.example.com")
         #expect(domains.entries["x.plain.example.com"] == nil)
-    }
-
-    @Test func containerDefaultsAndIgnoresLegacySitesKey() throws {
-        let json = ##"{"containers":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Old","color":"#22C55E","sites":["example.com"]}]}"##
-        let l = try JSONDecoder().decode(ContainerList.self, from: Data(json.utf8))
-        #expect(l.containers[0].name == "Old")
-        #expect(!l.containers[0].appleScriptEnabled)
     }
 }
 

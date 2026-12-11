@@ -106,7 +106,7 @@ public enum FilterConverter {
                 return
             }
             // Extended cosmetic syntaxes.
-            if ["#@#", "#?#", "#$#", "#%#", "#@?#", "#@$#", "$$", "#^#"].contains(where: line.contains) {
+            if ["#?#", "#$#", "#%#", "#@?#", "#@$#", "$$", "#^#"].contains(where: line.contains) {
                 skipped += 1
                 return
             }

@@ -152,13 +152,6 @@ final class AppState {
         }
     }
 
-    func updateSettings(_ change: (inout Settings) -> Void) {
-        var changed = settings
-        change(&changed)
-        guard save(settings: changed) else { return }
-        NotificationCenter.default.post(name: .settingsChanged, object: nil)
-    }
-
     /// Writes settings.json with what's changed, unless it has an error: a
     /// typo in a hand-edited file is reported, never overwritten. Without
     /// `containers` a missing "containers" key stays missing.
