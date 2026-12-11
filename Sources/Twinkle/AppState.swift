@@ -107,13 +107,12 @@ final class AppState {
         return id
     }
 
-    /// A profile's own id for a container's store (nil: what used to be No
-    /// Container, see `legacyDefaultStore`), so a
-    /// profile never shares cookies with the usual Twinkle, even when its
-    /// settings.json was copied from there.
-    private func storeID(_ container: UUID?) -> UUID? {
+    /// A profile's own id for a container's store, so a profile never
+    /// shares cookies with the usual Twinkle, even when its settings.json was
+    /// copied from there.
+    private func storeID(_ container: UUID) -> UUID {
         guard let profileID else { return container }
-        let key = profileID.uuidString + (container?.uuidString ?? "default")
+        let key = profileID.uuidString + container.uuidString
         var bytes = Array(SHA256.hash(data: Data(key.utf8)).prefix(16))
         bytes[6] = (bytes[6] & 0x0F) | 0x50
         bytes[8] = (bytes[8] & 0x3F) | 0x80
@@ -123,10 +122,7 @@ final class AppState {
     /// Reads settings.json again if it changed on disk. A missing file is
     /// written out with defaults so there is something to edit.
     func reload() {
-        if !files.exists(Self.settingsFile) {
-            try? files.write(SettingsFile().encoded(), to: Self.settingsFile)
-            try? Data().write(to: files.url(Self.noContainerMovedFile))
-        }
+        if !files.exists(Self.settingsFile) { try? files.write(SettingsFile().encoded(), to: Self.settingsFile) }
 
         let date = files.modificationDate(Self.settingsFile)
         guard date != settingsDate else { return }
@@ -242,55 +238,6 @@ final class AppState {
         return true
     }
 
-    // MARK: No Container, gone
-
-    /// There once when what used to be "No Container" has moved to a container.
-    private static let noContainerMovedFile = "no-container-moved"
-
-    /// Once, for a Twinkle from before every tab had a container: puts a
-    /// container called Default first in settings.json (where tabs now open
-    /// by default), copies No Container's cookies into it, and points
-    /// `domains` and bookmarks that said `"none"` at it. Tabs in session.json
-    /// without a container follow by themselves (`restoredContainer`). Its
-    /// other site data (local storage and the like) can't be copied, and is
-    /// left in WebKit's default store. Returns what it did, for the status
-    /// line once there's a window to show it in.
-    func moveNoContainer() async -> String? {
-        guard !files.exists(Self.noContainerMovedFile), containersLoaded else { return nil }
-        let name = "Default"
-        var list = containers
-        let target = list.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-            ?? Container(name: name, color: ContainerList(containers: list).nextColor())
-        list.removeAll { $0.id == target.id }
-        list.insert(target, at: 0)
-        var changed = domains
-        for (key, entry) in changed.entries where entry.container?.caseInsensitiveCompare("none") == .orderedSame {
-            changed.entries[key]?.container = target.name
-        }
-        guard saveContainers(list), save(domains: changed) else { return nil }
-
-        // Held for the whole copy: a store let go mid-call answers no cookies.
-        let legacy = legacyDefaultStore
-        let cookies = await legacy.httpCookieStore.allCookies()
-        let store = dataStore(for: target.id).httpCookieStore
-        for cookie in cookies { await store.setCookie(cookie) }
-        withExtendedLifetime(legacy) {}
-
-        loadBookmarks()
-        if bookmarks.contains(where: { $0.container?.caseInsensitiveCompare("none") == .orderedSame }) {
-            let moved = bookmarks.map { b in
-                var b = b
-                if b.container?.caseInsensitiveCompare("none") == .orderedSame { b.container = target.name }
-                return b
-            }
-            try? files.save(moved, to: Bookmark.file)
-            bookmarksDate = nil
-        }
-        let count = "\(cookies.count) cookie\(cookies.count == 1 ? "" : "s")"
-        try? Data("Moved No Container to \(target.name), with \(count).\n".utf8).write(to: files.url(Self.noContainerMovedFile))
-        return "No Container is now \(target.name)."
-    }
-
     // MARK: Temporary containers
 
     /// Containers that live only in memory: their cookies and storage are
@@ -352,15 +299,9 @@ final class AppState {
     /// container, shared by all its tabs, so they also share a network process.
     func dataStore(for id: UUID) -> WKWebsiteDataStore {
         if let store = stores[id] { return store }
-        let store = isTemporary(id) ? WKWebsiteDataStore.nonPersistent() : WKWebsiteDataStore(forIdentifier: storeID(id) ?? id)
+        let store = isTemporary(id) ? WKWebsiteDataStore.nonPersistent() : WKWebsiteDataStore(forIdentifier: storeID(id))
         stores[id] = store
         return store
-    }
-
-    /// What "No Container" used to be: WebKit's default store (in a
-    /// profile, one of its own).
-    private var legacyDefaultStore: WKWebsiteDataStore {
-        storeID(nil).map { WKWebsiteDataStore(forIdentifier: $0) } ?? .default()
     }
 
     /// Website data types that hold a site's session or saved state, excluding
