@@ -524,6 +524,22 @@ final class AppState {
         }
     }
 
+    /// Whether pages from `host` may use the camera or microphone in
+    /// `container`. Never where scripts drive the pages: an agent would be
+    /// using them, on a site you allowed for yourself.
+    func allows(_ kind: CaptureKind, on host: String?, in container: UUID) -> Bool {
+        !allowsAppleScript(container) && domains.allows(kind, on: host)
+    }
+
+    /// Whether it was saved.
+    func setAllows(_ kind: CaptureKind, _ allow: Bool, forHost host: String) -> Bool {
+        var changed = domains
+        changed.setAllows(kind, allow, forHost: host)
+        guard save(domains: changed) else { return false }
+        NotificationCenter.default.post(name: .settingsChanged, object: nil)
+        return true
+    }
+
     /// ~/Downloads: the only place the sandbox lets Twinkle save to.
     var downloadsDirectory: URL {
         Home.url.appendingPathComponent("Downloads", isDirectory: true)
@@ -546,10 +562,12 @@ final class AppState {
 /// A line of text at the bottom of the sidebar: downloads, errors, updates.
 @MainActor
 enum Status {
-    static func show(_ text: String, file: URL? = nil, symbol: String? = nil,
+    /// `detail` is the tooltip, as little of a long text fits.
+    static func show(_ text: String, detail: String? = nil, file: URL? = nil, symbol: String? = nil,
                      cancel: (() -> Void)? = nil, sticky: Bool = false) {
-        NSLog("Twinkle: %@", text)
+        NSLog("Twinkle: %@", detail ?? text)
         var info: [String: Any] = ["text": text, "sticky": sticky]
+        if let detail { info["detail"] = detail }
         if let file { info["file"] = file }
         if let symbol { info["symbol"] = symbol }
         if let cancel { info["cancel"] = cancel }

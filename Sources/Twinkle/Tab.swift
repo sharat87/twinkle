@@ -180,6 +180,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Whether the page is making sound right now (WebKit's own media
     /// state, so it covers <video>, Web Audio and DRM video alike).
     private(set) var isPlayingAudio = false
+    private var captureGrants: Set<CaptureGrant> = []
     /// When the tab last came to the front, in the window's own count:
     /// the order ⌃Tab goes back through.
     var selectedAt = 0
@@ -587,6 +588,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             webView.observe(\.isLoading) { v, _ in changed(v) },
             webView.observe(\.estimatedProgress) { v, _ in changed(v) },
             webView.observe(\.hasOnlySecureContent) { v, _ in changed(v) },
+            webView.observe(\.cameraCaptureState) { v, _ in changed(v) },
+            webView.observe(\.microphoneCaptureState) { v, _ in changed(v) },
         ]
         // `_isPlayingAudio` is WebKit SPI (Safari's speaker icon), observable
         // with KVO; there's no public equivalent that reports changes.
@@ -1324,14 +1327,77 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    /// Camera, microphone and screen capture: always no. Location and
-    /// notifications don't exist here either — the app has no location
-    /// entitlement and WKWebView offers no web notifications by default.
+    /// Camera and microphone: no prompt, only on sites allowed in Tools or
+    /// settings.json. A frame from another site needs its own site allowed
+    /// as well as the page's. Location and notifications don't exist here:
+    /// the app has no location entitlement and WKWebView offers no web
+    /// notifications by default.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(.deny)
+        let kinds: [CaptureKind] = type == .camera ? [.camera] : type == .microphone ? [.microphone] : CaptureKind.allCases
+        let page = origin.host, asking = frame.securityOrigin.host
+        let grants = kinds.map { CaptureGrant(kind: $0, page: page, frame: asking) }
+        let refused = grants.filter { !isAllowed($0) }.map(\.kind)
+        guard refused.isEmpty else {
+            decisionHandler(.deny)
+            // Quietly from the background.
+            if webView.window != nil { tellRefused(refused, page: page, frame: asking) }
+            return
+        }
+        captureGrants.formUnion(grants)
+        decisionHandler(.grant)
     }
+
+    /// Screen sharing: always no. Without this private WKUIDelegate method
+    /// WebKit doesn't refuse, but shows macOS's own picker.
+    @objc(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)
+    func webView(_ webView: WKWebView, requestDisplayCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, withSystemAudio: Bool,
+                 decisionHandler: @escaping (Int) -> Void) {
+        decisionHandler(0)  // WKDisplayCapturePermissionDecisionDeny
+    }
+
+    private func isAllowed(_ grant: CaptureGrant) -> Bool {
+        [grant.page, grant.frame].allSatisfy { AppState.shared.allows(grant.kind, on: $0, in: containerID) }
+    }
+
+    private func tellRefused(_ kinds: [CaptureKind], page: String, frame: String) {
+        let short = kinds.count > 1 ? "Camera, mic refused" : "\(kinds[0].title) refused"
+        let wanted = "asked for \(CaptureKind.describe(kinds))"
+        if AppState.shared.allowsAppleScript(containerID) {
+            Status.show(short, detail: "\(page) \(wanted), which containers open to AppleScript never get.")
+        } else if let kind = kinds.first(where: { !AppState.shared.allows($0, on: page, in: containerID) }) {
+            Status.show(short, detail: "\(page) \(wanted). To allow: Tools › Allow \(kind.title) for This Site.")
+        } else {
+            Status.show(short, detail: "\(frame.isEmpty ? "A frame" : frame) in \(page) \(wanted). To allow, add its domain in settings.json.")
+        }
+    }
+
+    func captureState(_ kind: CaptureKind) -> WKMediaCaptureState {
+        (kind == .camera ? webView?.cameraCaptureState : webView?.microphoneCaptureState) ?? .none
+    }
+
+    /// Stops what the page is recording once settings.json no longer allows
+    /// it. WebKit forgets its grants too, so the page has to ask again.
+    func stopDisallowedCapture() {
+        guard let webView, let host = webView.url?.host() else { return }
+        let revoked = captureGrants.filter { $0.page == host && !isAllowed($0) }
+        captureGrants.subtract(revoked)
+        for kind in Set(revoked.map(\.kind)) {
+            switch kind {
+            case .camera: webView.setCameraCaptureState(.none)
+            case .microphone: webView.setMicrophoneCaptureState(.none)
+            }
+        }
+    }
+}
+
+/// A page was let use the camera or microphone, itself or in a frame.
+private struct CaptureGrant: Hashable {
+    let kind: CaptureKind
+    let page: String
+    let frame: String
 }
 
 enum UserAgent {

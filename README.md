@@ -14,7 +14,7 @@ A minimal web browser for macOS, built on the system's WebKit. It's meant to be 
 - Window title has the URL host like `Title (host)` so KeepassXC's auto-type can work well.
 - Everything is under the menubar. No command palette & toolbar icon buttons. Use a fuzzy searcher for menubar via Alfred or Raycast, or ⌘? to search the menus and see their shortcuts.
 - Shortcuts configurable in macOS settings.
-- Permissions always denied. Camera, mic, screen capture etc. This may change later, but not present today.
+- Permissions are denied, never prompted for. Camera and mic can be allowed per site, each on its own, from the Tools menu. Screen capture never.
 - Passkeys and security keys always rejected, both setting up and signing in, with no prompt.
 - Tabs on the right side.
 - No MCP. There's AppleScript support, which your agent can use.
@@ -61,7 +61,7 @@ Everything lives in Twinkle's sandbox container, in `~/Library/Containers/dev.tw
 
 | File | What |
 |---|---|
-| `settings.json` | Filter lists, your containers, and settings per domain (`zoom`, `adBlockingOff`, `allowPopups`, `keepTrackingParameters`, `container`). Missing keys take defaults. |
+| `settings.json` | Filter lists, your containers, and settings per domain (`zoom`, `adBlockingOff`, `allowPopups`, `allowCamera`, `allowMicrophone`, `keepTrackingParameters`, `container`). Missing keys take defaults. |
 | `session.json` | Open tabs, restored at launch. |
 | `tab-history/` | Each open tab's back/forward list (with scroll positions and form contents), one file per tab named by its id in `session.json`, so tabs come back with their Back and Forward. |
 | `filters/custom.txt` | Your own filter rules. |
@@ -91,13 +91,25 @@ Downloads go to `~/Downloads`: that's all the sandbox lets Twinkle write.
 
 Searches go to DuckDuckGo, and there's no search setting: use DuckDuckGo's `!bang`s (`!g swift`, `! swift` for the first result) or, for keyword searches, Alfred or Raycast.
 
-`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `allowPopups`, `keepTrackingParameters`, and `container` by container name): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Default"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
+`domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `allowPopups`, `allowCamera`, `allowMicrophone`, `keepTrackingParameters`, and `container` by container name): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Default"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs. `allowCamera` and `allowMicrophone` are the exception: `"*"` is ignored for them.
 
 Tracking parameters come off links, typed addresses and redirects, but not form posts or back/forward. The list is built in (see `Sources/TwinkleCore/TrackingParameters.swift`); `"keepTrackingParameters": true` leaves a site's addresses alone, and on `"*"`, every site's.
 
 The third filter list hides cookie banners (and blocks the scripts behind many of them), which is as good as declining them: nothing is accepted. A few sites leave a dimmed page behind, and "pay or accept" walls are left alone, as a subscription offer. It's an ordinary list: remove it from `filterLists` to see banners again.
 
 `unloadTabsAfterMinutes: 0` keeps every tab loaded. `monospaceFont` and `monospaceFontSize` (CSS pixels) are what pages asking for `monospace` get, and what plain text and JSON are shown in; they apply to tabs opened after the change. The window title ends in ` (host)` so KeePassXC auto-type can match on it.
+
+### Camera and microphone
+
+A site that asks for the camera or microphone is refused without a prompt, with a line at the bottom of the tab list saying so (its tooltip says how to allow it). Tools › Allow Camera for This Site and Allow Microphone for This Site let it, each on its own, so an ID check that takes your photo needn't get the mic (they're `"allowCamera": true` and `"allowMicrophone": true` in `domains`). A page that asks for both at once needs both. Turning one off stops it right away.
+
+A frame from another site, as some ID checks are, needs its own domain allowed as well as the page's: add it to `domains` yourself. Containers open to AppleScript never get either, whatever the site: an agent would be the one using them.
+
+macOS also asks, once each, whether Twinkle may use the camera and microphone at all. That's usually when you first allow a site, but can be when any site first asks, since WebKit checks with macOS before Twinkle. Saying yes there doesn't allow the site.
+
+A tab using them has a red camera or microphone icon in the tab list, crossed out while muted.
+
+Tools › Camera chooses the camera pages get, for Twinkle only. Tools › Microphone changes the Mac's sound input, as in System Settings › Sound, for every app: WebKit has no setting of its own for it. A page can still offer its own choice of either, as Google Meet does.
 
 ### Importing from Safari
 

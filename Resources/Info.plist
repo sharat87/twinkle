@@ -37,6 +37,13 @@
 	     Gatekeeper checks them the way it checks Safari's. -->
 	<key>LSFileQuarantineEnabled</key>
 	<true/>
+	<!-- macOS asks with these once, on Allow … for This Site or when any
+	     site first asks: WebKit checks with macOS before Twinkle. So they
+	     say that this alone allows no site. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Only sites you allow with Tools › Allow Camera for This Site can use it. Other sites are refused even if you allow this.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Only sites you allow with Tools › Allow Microphone for This Site can use it. Other sites are refused even if you allow this.</string>
 	<!-- App Transport Security would otherwise refuse plain-http pages. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

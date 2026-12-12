@@ -389,6 +389,9 @@ enum AgentHelpers {
     - The page sees script events (isTrusted false). Most sites don't mind; if one ignores a click, try another element.
     - A page's alert, confirm or prompt stops everything: `dialog of t` is its message, `answer dialog true in t` \
     (false for Cancel, or text for a prompt).
+    - Camera and microphone are always refused in the containers you can drive, with no prompt, even on sites the user \
+    allows them on. If a page needs one (a video call, an ID check), stop and tell the user: they can open it in a \
+    container of their own.
     - Frames from other sites: `frames of t` lists them; `snapshot t in frame "pay.example"` and \
     `do JavaScript "…" in t in frame "pay.example"` work in one.
     - `screenshot t` is a base64 PNG of what's on screen (`osascript … | base64 -d > page.png`); `screenshot t with marks` \

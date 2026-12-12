@@ -15,6 +15,11 @@
 	<true/>
 	<key>com.apple.security.print</key>
 	<true/>
+	<!-- For sites allowed to use them, in Tools or settings.json. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 	<!-- File › Import from Safari and Import from Chrome read these (with
 	     Full Disk Access). -->
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>

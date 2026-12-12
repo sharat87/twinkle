@@ -125,6 +125,10 @@ enum MainMenu {
         assign.submenu = assignSite
         let copyCookiesItem = NSMenuItem(title: "Copy Site Cookies to Container", action: nil, keyEquivalent: "")
         copyCookiesItem.submenu = copyCookies
+        let camera = NSMenuItem(title: "Camera", action: nil, keyEquivalent: "")
+        camera.submenu = CaptureDeviceMenu.camera.menu
+        let microphone = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+        microphone.submenu = CaptureDeviceMenu.microphone.menu
         main.addItem(submenu("Tools", [
             reopen,
             assign,
@@ -136,6 +140,12 @@ enum MainMenu {
             item("Turn Off Ad Blocking for This Site", #selector(BrowserWindowController.toggleBlockingForSite(_:))),
             item("Open Blocked Pop-up", #selector(BrowserWindowController.openBlockedPopup(_:))),
             item("Allow Pop-ups for This Site", #selector(BrowserWindowController.togglePopupsForSite(_:))),
+            .separator(),
+            item("Allow Camera for This Site", #selector(BrowserWindowController.toggleCameraForSite(_:))),
+            item("Allow Microphone for This Site", #selector(BrowserWindowController.toggleMicrophoneForSite(_:))),
+            camera,
+            microphone,
+            .separator(),
             item("Reload Filter Lists", #selector(AppDelegate.reloadFilterLists(_:)), target: app),
             item("Download Filter Lists Now", #selector(AppDelegate.downloadFilterLists(_:)), target: app),
             .separator(),

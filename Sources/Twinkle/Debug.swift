@@ -328,6 +328,8 @@ extension BrowserWindowController {
                     "title": tab.pageTitle,
                     "loading": tab.isLoading,
                     "playingAudio": tab.isPlayingAudio,
+                    "camera": tab.captureState(.camera).rawValue,
+                    "microphone": tab.captureState(.microphone).rawValue,
                     "selectedAt": tab.selectedAt,
                     "progress": tab.progress,
                     "hasWebView": tab.webView != nil,

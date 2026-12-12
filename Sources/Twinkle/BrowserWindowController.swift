@@ -144,6 +144,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                     self?.table.reloadData()
                     self?.syncTableSelection()
                     self?.updateChrome()
+                    self?.tabs.forEach { $0.stopDisallowedCapture() }
                 }
             }
         }
@@ -1486,6 +1487,27 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         Status.show(allow ? "Allowed pop-ups for \(site)." : "Blocked automatic pop-ups for \(site).")
     }
 
+    @objc func toggleCameraForSite(_ sender: Any?) { toggleCapture(.camera) }
+    @objc func toggleMicrophoneForSite(_ sender: Any?) { toggleCapture(.microphone) }
+
+    private func toggleCapture(_ kind: CaptureKind) {
+        guard let host = current?.url?.host()?.lowercased() else { return }
+        let allow = !AppState.shared.domains.allows(kind, on: host)
+        guard AppState.shared.setAllows(kind, allow, forHost: host) else { return }
+        let site = Hosts.siteKey(host)
+        guard allow else {
+            Status.show("\(kind.title) blocked", detail: "\(site) can no longer use the \(kind.name).")
+            return
+        }
+        Status.show("\(kind.title) allowed", detail: "\(site) may use the \(kind.name). Try again there, or reload the page.")
+        // Have macOS ask now, not in the middle of joining a call.
+        kind.requestSystemAccess { allowed in
+            if !allowed {
+                Status.show("\(kind.title) off in macOS", detail: "macOS isn't letting Twinkle use the \(kind.name): see System Settings › Privacy & Security › \(kind.title).")
+            }
+        }
+    }
+
     @objc func newContainer(_ sender: Any?) {
         Dialogs.askForName(title: "New Container", placeholder: "Name, like Work or Banking", in: window) { [weak self] name in
             guard let self, let name, let container = AppState.shared.addContainer(named: name) else { return }
@@ -1609,8 +1631,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             let allowed = AppState.shared.allowsPopups(on: host)
             item.title = allowed ? "Block Pop-ups for This Site" : "Allow Pop-ups for This Site"
             return host != nil
+        case #selector(toggleCameraForSite(_:)): return validateCapture(.camera, item)
+        case #selector(toggleMicrophoneForSite(_:)): return validateCapture(.microphone, item)
         default: return true
         }
+    }
+
+    private func validateCapture(_ kind: CaptureKind, _ item: NSMenuItem) -> Bool {
+        let host = current?.url?.host()
+        let allowed = AppState.shared.domains.allows(kind, on: host)
+        item.title = "\(allowed ? "Block" : "Allow") \(kind.title) for This Site"
+        // Allowing does nothing where scripts drive the pages.
+        return host != nil && (allowed || !AppState.shared.allowsAppleScript(current?.containerID))
     }
 
     // MARK: Keys
@@ -1677,7 +1709,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private func showStatus(_ info: [AnyHashable: Any]) {
         let text = info["text"] as? String ?? ""
         statusButton.title = text
-        statusButton.toolTip = text
+        statusButton.toolTip = info["detail"] as? String ?? text
         statusFile = info["file"] as? URL
         if let symbol = info["symbol"] as? String {
             statusIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -1854,6 +1886,12 @@ final class TabCell: NSTableCellView {
     private let title = Unmovable.Label(labelWithString: "")
     private let spinner = Unmovable.Spinner()
     private let speaker = NSImageView()
+    private let camera = NSImageView()
+    private let microphone = NSImageView()
+    /// The camera and microphone icons, left of the spinner and speaker's
+    /// place, or in it while that's empty.
+    private let capture = Unmovable.Stack()
+    private lazy var captureTrailing = capture.trailingAnchor.constraint(equalTo: trailingAnchor)
 
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -1870,7 +1908,10 @@ final class TabCell: NSTableCellView {
         speaker.image = NSImage(systemSymbolName: "speaker.wave.2.fill", accessibilityDescription: "Playing audio")?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         speaker.contentTintColor = .secondaryLabelColor
-        for v in [favicon, title, spinner, speaker] {
+        capture.spacing = 4
+        capture.setHuggingPriority(.required, for: .horizontal)
+        capture.setViews([camera, microphone], in: .trailing)
+        for v in [favicon, title, spinner, speaker, capture] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -1890,6 +1931,9 @@ final class TabCell: NSTableCellView {
             spinner.heightAnchor.constraint(equalToConstant: 14),
             speaker.centerXAnchor.constraint(equalTo: spinner.centerXAnchor),
             speaker.centerYAnchor.constraint(equalTo: centerYAnchor),
+            capture.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 4),
+            capture.centerYAnchor.constraint(equalTo: centerYAnchor),
+            captureTrailing,
         ])
     }
 
@@ -1900,7 +1944,35 @@ final class TabCell: NSTableCellView {
     // The title isn't the cell's `textField`: a source list would pass it the
     // selected row's style, which draws it bold. The accent pill is enough.
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { updateTitleColor() }
+        didSet { updateTitleColor(); updateCaptureColors() }
+    }
+
+    /// Red while recording, except on the accent pill, where it'd be lost.
+    private func updateCaptureColors() {
+        for (view, state) in [(camera, cameraState), (microphone, microphoneState)] {
+            view.contentTintColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor
+                : state == .active ? .systemRed : .secondaryLabelColor
+        }
+    }
+
+    private var cameraState = WKMediaCaptureState.none
+    private var microphoneState = WKMediaCaptureState.none
+
+    private func showCapture(_ tab: Tab, slotTaken: Bool) {
+        cameraState = tab.captureState(.camera)
+        microphoneState = tab.captureState(.microphone)
+        for (view, state, symbol, name) in [(camera, cameraState, "video", "camera"),
+                                            (microphone, microphoneState, "mic", "microphone")] {
+            view.isHidden = state == .none
+            let text = state == .muted ? "Has the \(name), muted" : "Using the \(name)"
+            view.image = NSImage(systemSymbolName: state == .muted ? "\(symbol).slash.fill" : "\(symbol).fill",
+                                 accessibilityDescription: text)?
+                .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+            view.toolTip = text
+        }
+        updateCaptureColors()
+        let empty = cameraState == .none && microphoneState == .none
+        captureTrailing.constant = empty ? -20 : slotTaken ? -24 : -6
     }
 
     private func updateTitleColor() {
@@ -1925,6 +1997,7 @@ final class TabCell: NSTableCellView {
         // Sound wins: a media file can play long before it has all loaded.
         speaker.isHidden = !tab.isPlayingAudio
         if tab.isLoading && !tab.isPlayingAudio { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        showCapture(tab, slotTaken: tab.isLoading || tab.isPlayingAudio)
     }
 }
 
@@ -2004,6 +2077,9 @@ enum Unmovable {
         override var mouseDownCanMoveWindow: Bool { false }
     }
     final class Spinner: NSProgressIndicator {
+        override var mouseDownCanMoveWindow: Bool { false }
+    }
+    final class Stack: NSStackView {
         override var mouseDownCanMoveWindow: Bool { false }
     }
     final class Shield: NSControl {

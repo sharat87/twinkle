@@ -567,6 +567,35 @@ import CommonCrypto
         #expect(!d.blocks(on: "sub.example.com"))
     }
 
+    @Test func cameraAndMicrophoneAreAllowedSeparatelyAndNeverByWildcard() throws {
+        var d = Domains(["*": DomainSettings(allowCamera: true, allowMicrophone: true)])
+        #expect(!d.allows(.camera, on: "example.com"))
+        #expect(!d.allows(.camera, on: nil))
+        #expect(!d.allows(.camera, on: ""))
+
+        #expect(d.setAllows(.camera, true, forHost: "www.example.com") == "example.com")
+        #expect(d.allows(.camera, on: "kyc.example.com"))
+        #expect(!d.allows(.microphone, on: "example.com"))
+        #expect(!d.allows(.camera, on: "notexample.com"))
+
+        d.setAllows(.microphone, true, forHost: "example.com")
+        d.setAllows(.camera, false, forHost: "kyc.example.com")
+        #expect(d.entries["example.com"] == DomainSettings(allowMicrophone: true))
+        d.setAllows(.microphone, false, forHost: "example.com")
+        #expect(d.entries["example.com"] == nil)
+
+        // A subdomain's own no wins over its parent's yes, and goes away
+        // when it's allowed again.
+        d = Domains(["example.com": DomainSettings(allowCamera: true), "ads.example.com": DomainSettings(allowCamera: false)])
+        #expect(!d.allows(.camera, on: "ads.example.com"))
+        d.setAllows(.camera, true, forHost: "ads.example.com")
+        #expect(d.entries == ["example.com": DomainSettings(allowCamera: true)])
+
+        let json = #"{"meet.example": {"allowCamera": true}}"#
+        let decoded = try JSONDecoder().decode(Domains.self, from: Data(json.utf8))
+        #expect(decoded.allows(.camera, on: "meet.example") && !decoded.allows(.microphone, on: "meet.example"))
+    }
+
     @Test func allowPopupsPerDomainAndWildcard() throws {
         var d = Domains()
         #expect(!d.allowsPopups(on: nil))

@@ -16,17 +16,32 @@ public struct DomainSettings: Codable, Equatable, Sendable {
     public var keepTrackingParameters: Bool?
     /// Whether automatic (non-user-initiated) pop-ups open on this domain.
     public var allowPopups: Bool?
+    /// Whether this domain may use the camera, and the microphone.
+    public var allowCamera: Bool?
+    public var allowMicrophone: Bool?
 
     public init(zoom: Double? = nil, adBlockingOff: Bool? = nil, container: String? = nil,
-                keepTrackingParameters: Bool? = nil, allowPopups: Bool? = nil) {
+                keepTrackingParameters: Bool? = nil, allowPopups: Bool? = nil,
+                allowCamera: Bool? = nil, allowMicrophone: Bool? = nil) {
         self.zoom = zoom
         self.adBlockingOff = adBlockingOff
         self.container = container
         self.keepTrackingParameters = keepTrackingParameters
         self.allowPopups = allowPopups
+        self.allowCamera = allowCamera
+        self.allowMicrophone = allowMicrophone
     }
 
     public var isEmpty: Bool { self == DomainSettings() }
+}
+
+/// What a page can record you with. Each is allowed on its own.
+public enum CaptureKind: CaseIterable, Sendable {
+    case camera, microphone
+
+    var setting: WritableKeyPath<DomainSettings, Bool?> {
+        self == .camera ? \.allowCamera : \.allowMicrophone
+    }
 }
 
 /// settings.json's `domains`: settings per domain (and `"*"` as a wildcard
@@ -115,6 +130,23 @@ public struct Domains: Codable, Equatable, Sendable {
         let target = key(for: host, having: \.allowPopups) ?? Hosts.siteKey(host)
         let fallback = inheritedValue(\.allowPopups, forHost: host, excluding: target) ?? false
         setEntry(\.allowPopups, allow == fallback ? nil : allow, on: target)
+        return target
+    }
+
+    /// Whether pages from `host` may use the camera or microphone. Only a
+    /// domain's own entry allows it: `"*"` doesn't count, so no setting
+    /// opens them to every site.
+    public func allows(_ kind: CaptureKind, on host: String?) -> Bool {
+        guard let host, let key = key(for: host, having: kind.setting) else { return false }
+        return entries[key]?[keyPath: kind.setting] ?? false
+    }
+
+    @discardableResult
+    public mutating func setAllows(_ kind: CaptureKind, _ allow: Bool, forHost host: String) -> String {
+        let target = key(for: host, having: kind.setting) ?? Hosts.siteKey(host)
+        setEntry(kind.setting, nil, on: target)
+        // Left out when that's already what a parent domain's entry says.
+        if allows(kind, on: target) != allow { setEntry(kind.setting, allow, on: target) }
         return target
     }
 
