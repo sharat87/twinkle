@@ -85,8 +85,7 @@ Downloads go to `~/Downloads`: that's all the sandbox lets Twinkle write.
   ],
   "unloadTabsAfterMinutes": 30,
   "monospaceFont": "Monaco",
-  "monospaceFontSize": 18,
-  "globalPrivacyControl": true
+  "monospaceFontSize": 18
 }
 ```
 
@@ -94,7 +93,7 @@ Searches go to DuckDuckGo, and there's no search setting: use DuckDuckGo's `!ban
 
 `domains` holds settings per domain (`zoom`, which ⌘+ and ⌘- remember, `adBlockingOff`, `allowPopups`, `keepTrackingParameters`, and `container` by container name): `"domains": {"example.com": {"zoom": 1.25, "adBlockingOff": true, "container": "Default"}}`. An entry covers its subdomains, the most specific one winning. `"*"` sets defaults across all sites: `"*": {"adBlockingOff": true}` turns ad blocking off everywhere except sites with `"adBlockingOff": false`, and `"*": {"zoom": 1.1}` sets a default zoom level for all URLs.
 
-Tracking parameters come off links, typed addresses and redirects, but not form posts or back/forward. The list is built in (see `Sources/TwinkleCore/TrackingParameters.swift`); `"keepTrackingParameters": true` leaves a site's addresses alone, and on `"*"`, every site's. `globalPrivacyControl: false` stops sending GPC.
+Tracking parameters come off links, typed addresses and redirects, but not form posts or back/forward. The list is built in (see `Sources/TwinkleCore/TrackingParameters.swift`); `"keepTrackingParameters": true` leaves a site's addresses alone, and on `"*"`, every site's.
 
 The third filter list hides cookie banners (and blocks the scripts behind many of them), which is as good as declining them: nothing is accepted. A few sites leave a dimmed page behind, and "pay or accept" walls are left alone, as a subscription offer. It's an ordinary list: remove it from `filterLists` to see banners again.
 

@@ -12,10 +12,6 @@ public struct Settings: Codable, Equatable, Sendable {
     /// plain text and JSON are shown in. Size in CSS pixels.
     public var monospaceFont: String
     public var monospaceFontSize: Double
-    /// Sends Global Privacy Control (`Sec-GPC: 1` and
-    /// `navigator.globalPrivacyControl`), asking sites not to sell or share
-    /// your data. Needs macOS 27.
-    public var globalPrivacyControl: Bool
 
     public static let defaultFilterLists = [
         "https://easylist.to/easylist/easylist.txt",
@@ -28,11 +24,10 @@ public struct Settings: Codable, Equatable, Sendable {
         unloadTabsAfterMinutes = 30
         monospaceFont = "Monaco"
         monospaceFontSize = 18
-        globalPrivacyControl = true
     }
 
     enum CodingKeys: String, CodingKey {
-        case filterLists, unloadTabsAfterMinutes, monospaceFont, monospaceFontSize, globalPrivacyControl
+        case filterLists, unloadTabsAfterMinutes, monospaceFont, monospaceFontSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -42,7 +37,6 @@ public struct Settings: Codable, Equatable, Sendable {
         unloadTabsAfterMinutes = try c.decodeIfPresent(Double.self, forKey: .unloadTabsAfterMinutes) ?? d.unloadTabsAfterMinutes
         monospaceFont = try c.decodeIfPresent(String.self, forKey: .monospaceFont) ?? d.monospaceFont
         monospaceFontSize = try c.decodeIfPresent(Double.self, forKey: .monospaceFontSize) ?? d.monospaceFontSize
-        globalPrivacyControl = try c.decodeIfPresent(Bool.self, forKey: .globalPrivacyControl) ?? d.globalPrivacyControl
     }
 }
 

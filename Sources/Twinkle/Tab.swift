@@ -608,7 +608,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                  decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
         if action.targetFrame?.isMainFrame == true { lastNavigationEvent = Date() }
         if #available(macOS 27, *), action.targetFrame?.isMainFrame == true {
-            preferences.globalPrivacyControlEnabled = AppState.shared.settings.globalPrivacyControl
+            // `Sec-GPC: 1` and `navigator.globalPrivacyControl`: asks sites
+            // not to sell or share your data.
+            preferences.globalPrivacyControlEnabled = true
         }
         decide(action, in: webView, preferences: preferences) { decisionHandler($0, preferences) }
     }

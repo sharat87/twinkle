@@ -225,7 +225,7 @@ import CommonCrypto
     }
 
     @Test func ignoresRemovedSettingsKeys() throws {
-        let json = #"{"searchURL": "https://example.com/?q=%s", "search": {"": "https://kagi.com/search?q=%s"}, "windowTitleFormat": "{title}", "adBlocking": false, "adBlockingOffFor": ["example.com"], "historyDays": 90, "filterListRefreshDays": 2, "unloadTabsAfterMinutes": 5}"#
+        let json = #"{"searchURL": "https://example.com/?q=%s", "search": {"": "https://kagi.com/search?q=%s"}, "windowTitleFormat": "{title}", "adBlocking": false, "adBlockingOffFor": ["example.com"], "historyDays": 90, "filterListRefreshDays": 2, "globalPrivacyControl": false, "unloadTabsAfterMinutes": 5}"#
         let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
         #expect(s.unloadTabsAfterMinutes == 5)
         var expected = Settings()
