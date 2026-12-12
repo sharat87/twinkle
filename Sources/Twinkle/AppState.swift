@@ -322,6 +322,40 @@ final class AppState {
         }
     }
 
+    /// Copies the cookies `host`'s whole site has in one container (its
+    /// registrable domain's, as WebKit groups them, HttpOnly ones too) to
+    /// another, over any of the same name there. Only cookies: WebKit can't
+    /// copy other storage. nil when the site has none.
+    func copyCookies(forHost host: String, from source: UUID, to target: UUID) async -> Int? {
+        let from = dataStore(for: source), to = dataStore(for: target)
+        let records = await from.dataRecords(ofTypes: [WKWebsiteDataTypeCookies])
+        guard let site = records.map(\.displayName).first(where: { Hosts.covers($0, host) }) else { return nil }
+        let now = Date()
+        var count = 0
+        for cookie in await from.httpCookieStore.allCookies() {
+            let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+            guard Hosts.covers(site, domain), cookie.expiresDate.map({ $0 > now }) ?? true else { continue }
+            await to.httpCookieStore.setCookie(cookie)
+            count += 1
+        }
+        return count > 0 ? count : nil
+    }
+
+    /// The sites (registrable domains) a container keeps anything for that
+    /// could hold a session, and whether that includes cookies. Not those
+    /// with only caches.
+    func sitesWithData(in id: UUID) async -> [(site: String, hasCookies: Bool)] {
+        let types = Self.siteDataTypes.union([
+            WKWebsiteDataTypeSessionStorage,
+            WKWebsiteDataTypeWebSQLDatabases,
+            WKWebsiteDataTypeServiceWorkerRegistrations,
+            WKWebsiteDataTypeFileSystem,
+        ])
+        return await dataStore(for: id).dataRecords(ofTypes: types)
+            .map { ($0.displayName, $0.dataTypes.contains(WKWebsiteDataTypeCookies)) }
+            .sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
+    }
+
     /// The window's autosave names in user defaults, kept apart per profile.
     func defaultsName(_ name: String) -> String {
         profile.map { "\(name) \($0)" } ?? name

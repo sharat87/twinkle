@@ -1520,6 +1520,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         }
     }
 
+    /// Tools › Copy Site Cookies to Container: the site's sign-in, without
+    /// the rest of this container (like the Google account it signed in
+    /// with). Then opens the page there, to see whether it worked: a site
+    /// that keeps its session in other storage will still be signed out.
+    @objc func copySiteCookies(_ sender: NSMenuItem) {
+        guard let tab = current, let url = tab.url, let host = url.host(),
+              let target = sender.representedObject as? UUID, target != tab.containerID else { return }
+        let source = tab.containerID
+        Task { [weak self, weak tab] in
+            guard let copied = await AppState.shared.copyCookies(forHost: host, from: source, to: target) else {
+                return Status.show("No cookies to copy.")
+            }
+            if let self {
+                let at = tab.flatMap { tab in self.tabs.firstIndex { $0 === tab } } ?? self.selected
+                _ = self.openTab(url: url, container: target, at: at + 1, exempt: true)
+            }
+            Status.show("Copied \(copied) cookie\(copied == 1 ? "" : "s").")
+        }
+    }
+
+    /// Tools › Sites with Data in This Container: to check what a container
+    /// is signed in to, say before letting an agent use it.
+    @objc func showSitesWithData(_ sender: Any?) {
+        guard let id = current?.containerID, let name = AppState.shared.container(id)?.name else { return }
+        Task { [weak self] in
+            let sites = await AppState.shared.sitesWithData(in: id)
+            Dialogs.showSites(sites, container: name, in: self?.window)
+        }
+    }
+
     @objc func followLink(_ sender: Any?) {
         current?.showHints()
     }
@@ -1546,6 +1576,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             let host = current?.url?.host().map(Hosts.siteKey)
             item.title = host.map { "Clear Cookies and Data for \($0)" } ?? "Clear Cookies and Data for This Site"
             return host != nil
+        case #selector(copySiteCookies(_:)):
+            return current?.url?.host() != nil && !ContainerMenus.isCurrent(item, current?.containerID)
+        case #selector(showSitesWithData(_:)):
+            let name = AppState.shared.container(current?.containerID)?.name
+            item.title = "Sites with Data in \(name ?? "This Container")"
+            return name != nil
         case #selector(reopenClosedTab(_:)): return !closedTabs.isEmpty
         case #selector(closeOtherTabs(_:)): return tabs.count > 1
         case #selector(closeTabsBelow(_:)), #selector(moveTabDown(_:)): return selected < tabs.count - 1

@@ -7,6 +7,7 @@ import WebKit
 ///
 /// - state.json  the tabs, their addresses, titles, loading state, container
 /// - window.png  the window's own views (sidebar, toolbar)
+/// - sheet.png   the window's sheet, while one is up
 /// - page.png    the current page, as WebKit renders it
 ///
 /// Only a `--profile` Twinkle listens. Any program can post these, without
@@ -260,6 +261,14 @@ enum Debug {
            let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
             frame.cacheDisplay(in: frame.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("window.png"))
+        }
+
+        let sheetFile = dir.appendingPathComponent("sheet.png")
+        try? FileManager.default.removeItem(at: sheetFile)
+        if let sheet = controller.window?.attachedSheet?.contentView?.superview,
+           let rep = sheet.bitmapImageRepForCachingDisplay(in: sheet.bounds) {
+            sheet.cacheDisplay(in: sheet.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: sheetFile)
         }
 
         // text.json: the first 500 characters of each loaded tab's text.

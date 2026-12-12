@@ -6,6 +6,7 @@ import AppKit
 enum MainMenu {
     static let newTabInContainer = NSMenu(title: "New Tab in Container")
     static let reopenInContainer = NSMenu(title: "Reopen Tab in Container")
+    static let copyCookies = NSMenu(title: "Copy Site Cookies to Container")
     static let assignSite = NSMenu(title: "Always Open This Site In")
     static let moveTabToWindow = NSMenu(title: "Move Tab to Window")
     /// Filled by the window controller (its delegate) each time it opens.
@@ -122,10 +123,14 @@ enum MainMenu {
         reopen.submenu = reopenInContainer
         let assign = NSMenuItem(title: "Always Open This Site In", action: nil, keyEquivalent: "")
         assign.submenu = assignSite
+        let copyCookiesItem = NSMenuItem(title: "Copy Site Cookies to Container", action: nil, keyEquivalent: "")
+        copyCookiesItem.submenu = copyCookies
         main.addItem(submenu("Tools", [
             reopen,
             assign,
             .separator(),
+            copyCookiesItem,
+            item("Sites with Data in This Container", #selector(BrowserWindowController.showSitesWithData(_:))),
             item("Clear Cookies and Data for This Site", #selector(BrowserWindowController.clearSiteData(_:)), "\u{8}", [.command, .option, .shift]),
             .separator(),
             item("Turn Off Ad Blocking for This Site", #selector(BrowserWindowController.toggleBlockingForSite(_:))),
@@ -185,6 +190,8 @@ enum MainMenu {
                             target: nil, shortcuts: true, temporary: true)
         ContainerMenus.fill(reopenInContainer, action: #selector(BrowserWindowController.reopenInContainer(_:)),
                             target: nil, shortcuts: false, temporary: true)
+        ContainerMenus.fill(copyCookies, action: #selector(BrowserWindowController.copySiteCookies(_:)),
+                            target: nil, shortcuts: false)
         ContainerMenus.fill(assignSite, action: #selector(BrowserWindowController.assignSite(_:)),
                             target: nil, shortcuts: false, any: true)
     }

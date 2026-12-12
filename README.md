@@ -160,6 +160,10 @@ A `domains` entry covers its subdomains, and the most specific entry wins: here 
 
 A link from another app opens in the first container unless its site is assigned. One that looks like an OAuth sign-in (it has `client_id`, and `redirect_uri` or `response_type`) asks first, if there is more than one container, before loading anything: ↑/↓ or Tab and Return, the start of a container's name and Return, or just its number, as in `⌃⌘1`–`9`. Escape closes the tab. Where it redirects stays in the container you chose. Until you go elsewhere in a tab another app opened, Reopen in Container starts from the link it was given, so a sign-in that redirected starts afresh.
 
+Tools › Copy Site Cookies to Container copies the cookies of the current tab's site (its whole registrable domain, so `app.example.com` copies all of `example.com`) from the tab's container to another, then opens the page there. It's for handing one sign-in to a container without what it was signed in with: sign in to a site with Google in one container, and copy just that site to the one your agent uses. Cookies of the same name there are replaced. Only cookies are copied, as WebKit can't copy other storage, so a site that keeps its session in local storage or IndexedDB will be signed out there.
+
+Tools › Sites with Data in This Container lists every site the tab's container has cookies or storage for (not just caches), to check what's in it.
+
 ### AppleScript
 
 The application and each window expose `tabs` (so `tab id "…"` finds a tab in any window), a window its `active tab`, with tab properties `id`, `URL`, `title`, `name` (alias of `title`), `container` (its name), `loading`, `frames` and `dialog` (both below). Any tab's properties can be read, Chromium-style, which is what launchers like Alfred ask for:

@@ -19,7 +19,7 @@
 #   ./debug.sh applescript <script>     run AppleScript inside a tell to Twinkle, print the result
 # TWINKLE_PROFILE=<folder> is required: it drives the Twinkle started with
 # `./build.sh release run --profile <folder>`. The usual Twinkle doesn't listen.
-# Writes state.json, window.png, page.png (switcher.png while the ⌃Tab list is up) to <folder>/debug/.
+# Writes state.json, window.png, page.png (switcher.png while the ⌃Tab list is up, sheet.png while a sheet is) to <folder>/debug/.
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ -z "${TWINKLE_PROFILE:-}" ]]; then

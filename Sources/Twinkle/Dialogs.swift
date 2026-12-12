@@ -65,6 +65,29 @@ enum Dialogs {
         }
     }
 
+    /// Every site, scrolling when there are many: it's for checking that
+    /// nothing unexpected is there, so none may be cut off.
+    static func showSites(_ sites: [(site: String, hasCookies: Bool)], container: String, in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.addButton(withTitle: "OK")
+        if sites.isEmpty {
+            alert.messageText = "No sites have cookies or data in \(container)"
+        } else {
+            alert.messageText = "\(sites.count) site\(sites.count == 1 ? " has" : "s have") cookies or data in \(container)"
+            let scroll = NSTextView.scrollableTextView()
+            scroll.frame = NSRect(x: 0, y: 0, width: 300, height: min(CGFloat(sites.count) * 18 + 12, 320))
+            scroll.borderType = .bezelBorder
+            if let text = scroll.documentView as? NSTextView {
+                text.isEditable = false
+                text.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+                text.textContainerInset = NSSize(width: 2, height: 4)
+                text.string = sites.map { $0.hasCookies ? $0.site : "\($0.site) (no cookies)" }.joined(separator: "\n")
+            }
+            alert.accessoryView = scroll
+        }
+        present(alert, in: window) { _ in }
+    }
+
     private static func present(_ alert: NSAlert, in window: NSWindow?, done: @escaping (NSApplication.ModalResponse) -> Void) {
         if let window {
             alert.beginSheetModal(for: window, completionHandler: done)
