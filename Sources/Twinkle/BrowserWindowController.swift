@@ -452,6 +452,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                 webView.autoresizingMask = [.width, .height]
                 pageArea.addSubview(webView)
             }
+            tabs.forEach { $0.holdCapture() }
         }
         syncTableSelection()
         updateChrome()

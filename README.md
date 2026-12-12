@@ -107,7 +107,7 @@ A frame from another site, as some ID checks are, needs its own domain allowed a
 
 macOS also asks, once each, whether Twinkle may use the camera and microphone at all. That's usually when you first allow a site, but can be when any site first asks, since WebKit checks with macOS before Twinkle. Saying yes there doesn't allow the site.
 
-A tab using them has a red camera or microphone icon in the tab list, crossed out while muted.
+A tab using them has a red camera or microphone icon in the tab list, crossed out while muted. Only the tab in front of its window can use them: switch to another and they're muted, with the call still going, until you come back. Switching to another window or app doesn't mute them.
 
 Tools › Camera chooses the camera pages get, for Twinkle only. Tools › Microphone changes the Mac's sound input, as in System Settings › Sound, for every app: WebKit has no setting of its own for it. A page can still offer its own choice of either, as Google Meet does.
 

@@ -128,6 +128,8 @@ protocol TabHost: AnyObject {
     /// The size a page is shown at, so one never shown (opened by a script)
     /// still lays out as on screen.
     var pageSize: NSSize { get }
+    /// The tab in front.
+    var current: Tab? { get }
 }
 
 /// One tab: a web view in one container. The web view is made on first
@@ -181,6 +183,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// state, so it covers <video>, Web Audio and DRM video alike).
     private(set) var isPlayingAudio = false
     private var captureGrants: Set<CaptureGrant> = []
+    /// What was muted because the tab isn't in front, to bring back.
+    private var heldCapture: Set<CaptureKind> = []
     /// When the tab last came to the front, in the window's own count:
     /// the order ⌃Tab goes back through.
     var selectedAt = 0
@@ -459,6 +463,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         observations = []
         statusByItem = [:]
         audioObservation = nil
+        heldCapture = []
         if isPlayingAudio {
             isPlayingAudio = false
             host?.tabDidChange(self)
@@ -569,6 +574,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                 self.host?.tabDidChange(self)
             }
         }
+        let captureChanged: (WKWebView) -> Void = { [weak self] v in
+            changed(v)
+            MainActor.assumeIsolated { self?.holdCapture() }
+        }
         observations = [
             webView.observe(\.title) { [weak self] v, _ in
                 changed(v)
@@ -588,8 +597,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             webView.observe(\.isLoading) { v, _ in changed(v) },
             webView.observe(\.estimatedProgress) { v, _ in changed(v) },
             webView.observe(\.hasOnlySecureContent) { v, _ in changed(v) },
-            webView.observe(\.cameraCaptureState) { v, _ in changed(v) },
-            webView.observe(\.microphoneCaptureState) { v, _ in changed(v) },
+            webView.observe(\.cameraCaptureState) { v, _ in captureChanged(v) },
+            webView.observe(\.microphoneCaptureState) { v, _ in captureChanged(v) },
         ]
         // `_isPlayingAudio` is WebKit SPI (Safari's speaker icon), observable
         // with KVO; there's no public equivalent that reports changes.
@@ -1381,14 +1390,33 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Stops what the page is recording once settings.json no longer allows
     /// it. WebKit forgets its grants too, so the page has to ask again.
     func stopDisallowedCapture() {
-        guard let webView, let host = webView.url?.host() else { return }
+        guard let host = webView?.url?.host() else { return }
         let revoked = captureGrants.filter { $0.page == host && !isAllowed($0) }
         captureGrants.subtract(revoked)
-        for kind in Set(revoked.map(\.kind)) {
-            switch kind {
-            case .camera: webView.setCameraCaptureState(.none)
-            case .microphone: webView.setMicrophoneCaptureState(.none)
+        Set(revoked.map(\.kind)).forEach { setCaptureState($0, .none) }
+    }
+
+    /// Only the tab in front of its window may see or hear you: the camera
+    /// and microphone are muted while another tab is, and come back with
+    /// this one. Muted, not stopped, so that a call carries on. Called when
+    /// the window's tab changes, and when capture starts (it may have been
+    /// asked for just before you left).
+    func holdCapture() {
+        let inFront = host?.current === self
+        for kind in CaptureKind.allCases {
+            if !inFront, captureState(kind) == .active {
+                heldCapture.insert(kind)
+                setCaptureState(kind, .muted)
+            } else if inFront, heldCapture.remove(kind) != nil {
+                setCaptureState(kind, .active)
             }
+        }
+    }
+
+    private func setCaptureState(_ kind: CaptureKind, _ state: WKMediaCaptureState) {
+        switch kind {
+        case .camera: webView?.setCameraCaptureState(state)
+        case .microphone: webView?.setMicrophoneCaptureState(state)
         }
     }
 }
