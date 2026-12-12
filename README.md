@@ -65,9 +65,9 @@ Everything lives in Twinkle's sandbox container, in `~/Library/Containers/dev.tw
 | `session.json` | Open tabs, restored at launch. |
 | `tab-history/` | Each open tab's back/forward list (with scroll positions and form contents), one file per tab named by its id in `session.json`, so tabs come back with their Back and Forward. |
 | `filters/custom.txt` | Your own filter rules. |
-| `filters/cache/` | Downloaded filter lists. |
+| `filters/cache/` | Downloaded filter lists, refreshed every 4 days. |
 | `bookmarks.json` | Bookmarks (yours, and imported), searched by the address bar. |
-| `history.sqlite` | Pages visited (address, title, visits, last visit), kept `historyDays`. Not written for temporary containers. History › Clear History empties it. |
+| `history.sqlite` | Pages visited (address, title, visits, last visit), kept 180 days. Not written for temporary containers. History › Clear History empties it. |
 | `site-icons/` | Site icons for the tab list, small PNGs per host and appearance. Not written for temporary containers. |
 
 The Twinkle menu opens each of these. WebKit keeps each container's site data in the container's `Library/WebKit/`. When a container is gone from `settings.json`, its cookies and site data are deleted at the next launch.
@@ -83,9 +83,7 @@ Downloads go to `~/Downloads`: that's all the sandbox lets Twinkle write.
     "https://easylist.to/easylist/easyprivacy.txt",
     "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"
   ],
-  "filterListRefreshDays": 4,
   "unloadTabsAfterMinutes": 30,
-  "historyDays": 180,
   "monospaceFont": "Monaco",
   "monospaceFontSize": 18,
   "globalPrivacyControl": true
@@ -100,13 +98,13 @@ Tracking parameters come off links, typed addresses and redirects, but not form 
 
 The third filter list hides cookie banners (and blocks the scripts behind many of them), which is as good as declining them: nothing is accepted. A few sites leave a dimmed page behind, and "pay or accept" walls are left alone, as a subscription offer. It's an ordinary list: remove it from `filterLists` to see banners again.
 
-`unloadTabsAfterMinutes: 0` keeps every tab loaded. `historyDays: 0` keeps no history. `monospaceFont` and `monospaceFontSize` (CSS pixels) are what pages asking for `monospace` get, and what plain text and JSON are shown in; they apply to tabs opened after the change. The window title ends in ` (host)` so KeePassXC auto-type can match on it.
+`unloadTabsAfterMinutes: 0` keeps every tab loaded. `monospaceFont` and `monospaceFontSize` (CSS pixels) are what pages asking for `monospace` get, and what plain text and JSON are shown in; they apply to tabs opened after the change. The window title ends in ` (host)` so KeePassXC auto-type can match on it.
 
 ### Importing from Safari
 
 File › Import from Safari… copies Safari's history, bookmarks and cookies in. macOS keeps those behind Full Disk Access, so first add Twinkle under System Settings › Privacy & Security › Full Disk Access (the import offers to open it), quit and reopen Twinkle, and import. Turn the access off again afterwards if you like.
 
-- History is merged into `history.sqlite`: visits add up, pages older than `historyDays` are left out.
+- History is merged into `history.sqlite`: visits add up, pages older than 180 days are left out.
 - Bookmarks go into `bookmarks.json` (title, address, folder), which the address bar searches above history. There's no bookmarks bar; edit the file to change them.
 - Cookies go into the container their site always opens in, or the first container. Expired ones are skipped.
 

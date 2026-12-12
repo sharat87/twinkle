@@ -195,7 +195,10 @@ final class Blocker {
 
     // MARK: Downloading lists
 
-    /// Downloads lists older than `filterListRefreshDays` (or all, if forced)
+    /// How often the filter lists are downloaded again.
+    private static let refreshDays = 4.0
+
+    /// Downloads lists older than `refreshDays` (or all, if forced)
     /// and recompiles if anything changed.
     func refresh(force: Bool) async {
         guard !refreshing else { return }
@@ -209,7 +212,7 @@ final class Blocker {
             guard let url = URL(string: source) else { continue }
             let file = cacheFile(for: source)
             if !force, let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-               Date().timeIntervalSince(date) < settings.filterListRefreshDays * 86_400 {
+               Date().timeIntervalSince(date) < Self.refreshDays * 86_400 {
                 continue
             }
             do {

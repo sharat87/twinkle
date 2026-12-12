@@ -29,7 +29,7 @@ enum SafariImporter {
         do {
             let pages = try Safari.history()
             let count = try AppState.shared.importHistory(pages)
-            lines.append("History: \(count) pages" + (count < pages.count ? " (older than \(Int(AppState.shared.settings.historyDays)) days left out)" : "") + ".")
+            lines.append("History: \(count) pages" + (count < pages.count ? " (older than \(AppState.historyDays) days left out)" : "") + ".")
         } catch Safari.Failure.unreadable {
             blocked = true
         } catch {

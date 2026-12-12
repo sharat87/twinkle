@@ -51,7 +51,7 @@ enum ChromeImporter {
         do {
             let pages = try Chrome.history(from: profile.historyFile)
             let count = try AppState.shared.importHistory(pages)
-            lines.append("History: \(count) pages" + (count < pages.count ? " (older than \(Int(AppState.shared.settings.historyDays)) days left out)" : "") + ".")
+            lines.append("History: \(count) pages" + (count < pages.count ? " (older than \(AppState.historyDays) days left out)" : "") + ".")
         } catch Chrome.Failure.unreadable {
             blocked = true
         } catch {

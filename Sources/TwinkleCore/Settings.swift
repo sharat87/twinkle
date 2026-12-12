@@ -5,13 +5,9 @@ import Foundation
 public struct Settings: Codable, Equatable, Sendable {
     /// Filter lists (EasyList/uBlock syntax, or hosts files) to download.
     public var filterLists: [String]
-    /// How often the filter lists are downloaded again.
-    public var filterListRefreshDays: Double
     /// Background tabs left alone this long are unloaded to free memory, and
     /// load again (with their history) when clicked. 0 turns it off.
     public var unloadTabsAfterMinutes: Double
-    /// How long history is kept. 0 keeps no history at all.
-    public var historyDays: Double
     /// The monospace font: what pages asking for `monospace` get, and what
     /// plain text and JSON are shown in. Size in CSS pixels.
     public var monospaceFont: String
@@ -29,26 +25,21 @@ public struct Settings: Codable, Equatable, Sendable {
 
     public init() {
         filterLists = Settings.defaultFilterLists
-        filterListRefreshDays = 4
         unloadTabsAfterMinutes = 30
-        historyDays = 180
         monospaceFont = "Monaco"
         monospaceFontSize = 18
         globalPrivacyControl = true
     }
 
     enum CodingKeys: String, CodingKey {
-        case filterLists, filterListRefreshDays,
-             unloadTabsAfterMinutes, historyDays, monospaceFont, monospaceFontSize, globalPrivacyControl
+        case filterLists, unloadTabsAfterMinutes, monospaceFont, monospaceFontSize, globalPrivacyControl
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Settings()
         filterLists = try c.decodeIfPresent([String].self, forKey: .filterLists) ?? d.filterLists
-        filterListRefreshDays = try c.decodeIfPresent(Double.self, forKey: .filterListRefreshDays) ?? d.filterListRefreshDays
         unloadTabsAfterMinutes = try c.decodeIfPresent(Double.self, forKey: .unloadTabsAfterMinutes) ?? d.unloadTabsAfterMinutes
-        historyDays = try c.decodeIfPresent(Double.self, forKey: .historyDays) ?? d.historyDays
         monospaceFont = try c.decodeIfPresent(String.self, forKey: .monospaceFont) ?? d.monospaceFont
         monospaceFontSize = try c.decodeIfPresent(Double.self, forKey: .monospaceFontSize) ?? d.monospaceFontSize
         globalPrivacyControl = try c.decodeIfPresent(Bool.self, forKey: .globalPrivacyControl) ?? d.globalPrivacyControl

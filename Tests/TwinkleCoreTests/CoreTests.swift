@@ -219,24 +219,24 @@ import CommonCrypto
 
 @Suite struct SettingsTests {
     @Test func partialFileKeepsDefaults() throws {
-        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"historyDays": 30}"#.utf8))
-        #expect(s.historyDays == 30)
+        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"unloadTabsAfterMinutes": 5}"#.utf8))
+        #expect(s.unloadTabsAfterMinutes == 5)
         #expect(s.filterLists == Settings().filterLists)
     }
 
     @Test func ignoresRemovedSettingsKeys() throws {
-        let json = #"{"searchURL": "https://example.com/?q=%s", "search": {"": "https://kagi.com/search?q=%s"}, "windowTitleFormat": "{title}", "adBlocking": false, "adBlockingOffFor": ["example.com"], "historyDays": 90}"#
+        let json = #"{"searchURL": "https://example.com/?q=%s", "search": {"": "https://kagi.com/search?q=%s"}, "windowTitleFormat": "{title}", "adBlocking": false, "adBlockingOffFor": ["example.com"], "historyDays": 90, "filterListRefreshDays": 2, "unloadTabsAfterMinutes": 5}"#
         let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
-        #expect(s.historyDays == 90)
+        #expect(s.unloadTabsAfterMinutes == 5)
         var expected = Settings()
-        expected.historyDays = 90
+        expected.unloadTabsAfterMinutes = 5
         #expect(s == expected)
     }
 
     @Test func containersLiveInTheSameFile() throws {
-        let json = ##"{"historyDays": 30, "containers": {"Work": {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF"}}}"##
+        let json = ##"{"unloadTabsAfterMinutes": 5, "containers": {"Work": {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF"}}}"##
         let file = try SettingsFile.decode(Data(json.utf8))
-        #expect(file.settings.historyDays == 30)
+        #expect(file.settings.unloadTabsAfterMinutes == 5)
         #expect(file.containers.map(\.name) == ["Work"])
 
         let again = try SettingsFile.decode(file.encoded())
@@ -247,7 +247,7 @@ import CommonCrypto
     }
 
     @Test func noContainersIsAnError() {
-        #expect(throws: DecodingError.self) { try SettingsFile.decode(Data(#"{"historyDays": 30}"#.utf8)) }
+        #expect(throws: DecodingError.self) { try SettingsFile.decode(Data(#"{"unloadTabsAfterMinutes": 5}"#.utf8)) }
         #expect(throws: DecodingError.self) { try SettingsFile.decode(Data(#"{"containers": {}}"#.utf8)) }
         #expect(throws: EncodingError.self) { try SettingsFile(containers: []).encoded() }
         let twice = [Container(name: "A", color: "#000000"), Container(name: "A", color: "#000000")]

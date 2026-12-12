@@ -364,13 +364,14 @@ final class AppState {
     // MARK: History
 
     static let historyFile = "history.sqlite"
+    /// How long history is kept.
+    static let historyDays = 180
 
-    /// Opened on first use; nil when history is off (historyDays 0).
+    /// Opened on first use; nil when it can't be.
     private lazy var history: History? = {
-        guard settings.historyDays > 0 else { return nil }
         do {
             let history = try History(path: files.url(Self.historyFile).path)
-            try? history.forget(before: Date().addingTimeInterval(-settings.historyDays * 86_400))
+            try? history.forget(before: Date().addingTimeInterval(-Double(Self.historyDays) * 86_400))
             historyIndex = HistoryIndex((try? history.all()) ?? [])
             return history
         } catch {
@@ -390,7 +391,7 @@ final class AppState {
 
     /// Web pages only, and nothing from temporary containers.
     private func recordable(_ url: URL, _ container: UUID?) -> Bool {
-        settings.historyDays > 0 && ["http", "https"].contains(url.scheme?.lowercased() ?? "") && !isTemporary(container)
+        ["http", "https"].contains(url.scheme?.lowercased() ?? "") && !isTemporary(container)
     }
 
     func recordVisit(_ url: URL, title: String, container: UUID?) {
@@ -409,7 +410,7 @@ final class AppState {
     /// rebuilt. Pages older than `historyDays` are left out.
     func importHistory(_ pages: [HistoryEntry]) throws -> Int {
         guard let history else { return 0 }
-        let cutoff = Date().addingTimeInterval(-settings.historyDays * 86_400)
+        let cutoff = Date().addingTimeInterval(-Double(Self.historyDays) * 86_400)
         let recent = pages.filter { $0.lastVisit >= cutoff }
         try history.importPages(recent)
         historyIndex = HistoryIndex((try? history.all()) ?? [])
