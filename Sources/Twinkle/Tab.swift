@@ -1499,10 +1499,12 @@ struct ErrorPage {
         <!doctype html><meta charset="utf-8"><title>\(escape(heading))</title>
         <style>
         :root { color-scheme: light dark; }
-        body { font: 14px -apple-system, system-ui; margin: 0; height: 100vh; display: grid; place-items: center; }
-        main { max-width: 34em; padding: 2em; }
+        /* Right under the address, about where its text starts, so that a
+           small screenshot gets both. */
+        body { font: 14px -apple-system, system-ui; margin: 0; }
+        main { max-width: 34em; padding: 10px 16px 16px min(172px, 17vw); }
         h1 { font-size: 20px; font-weight: 600; margin: 0 0 .5em; }
-        p { color: GrayText; line-height: 1.5; margin: .3em 0; overflow-wrap: anywhere; }
+        p { color: color-mix(in srgb, CanvasText 70%, Canvas); line-height: 1.5; margin: .3em 0; overflow-wrap: anywhere; }
         form { display: inline-block; margin: 1em .5em 0 0; }
         button { font: inherit; padding: .3em 1em; }
         </style>
