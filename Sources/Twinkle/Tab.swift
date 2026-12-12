@@ -143,6 +143,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     weak var host: TabHost?
     /// The page on screen is Twinkle's error page, not the address's.
     private var showingErrorPage = false
+    /// What the error page's Copy button copies.
+    private var errorPageText = ""
     /// The next commit is the error page being shown.
     private var errorPageLoading = false
     /// The address the error page says the ad blocker blocked.
@@ -657,6 +659,16 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             return
         }
+        if scheme == ErrorPage.copyScheme {
+            decisionHandler(.cancel)
+            // Only from the error page's own button, not from a page.
+            if showingErrorPage, action.navigationType == .formSubmitted,
+               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(errorPageText, forType: .string)
+            }
+            return
+        }
         if scheme == ErrorPage.loadHTTPScheme {
             decisionHandler(.cancel)
             // Only from the warning page's own button, not from a page.
@@ -836,7 +848,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         errorPageLoading = true
         blockedURL = nil
         insecureURL = http
-        webView.loadHTMLString(ErrorPage.noHTTPS(http: http, reason: reason), baseURL: tried)
+        let page = ErrorPage.noHTTPS(http: http, reason: reason)
+        errorPageText = page.text
+        webView.loadHTMLString(page.html, baseURL: tried)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
@@ -1005,7 +1019,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         errorPageLoading = true
         blockedURL = ErrorPage.isBlocked(e) ? failing : nil
         insecureURL = nil
-        webView.loadHTMLString(ErrorPage.html(error: e, url: failing), baseURL: failing)
+        let page = ErrorPage.failed(error: e, url: failing)
+        errorPageText = page.text
+        webView.loadHTMLString(page.html, baseURL: failing)
     }
 
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
@@ -1440,17 +1456,24 @@ enum UserAgent {
     }()
 }
 
-enum ErrorPage {
+struct ErrorPage {
+    let html: String
+    /// The same message as plain text, for the Copy button.
+    let text: String
+
     /// Where the blocked page's Open Once button goes; the tab acts on it.
     static let openAnywayScheme = "twinkle-open-once"
     /// Where the HTTPS warning's Load over HTTP button goes.
     static let loadHTTPScheme = "twinkle-load-http"
+    /// Where every error page's Copy button goes. Not the page's own script:
+    /// WebKit has no navigator.clipboard on `http:` pages.
+    static let copyScheme = "twinkle-copy-error"
 
     static func isBlocked(_ error: NSError) -> Bool {
         error.domain == "WebKitErrorDomain" && error.code == 104
     }
 
-    static func html(error: NSError, url: URL?) -> String {
+    static func failed(error: NSError, url: URL?) -> ErrorPage {
         let blocked = isBlocked(error)
         let heading = blocked ? "Blocked by the ad blocker" : "Can't open this page"
         let detail = blocked
@@ -1462,15 +1485,17 @@ enum ErrorPage {
 
     /// An `http:` page whose HTTPS didn't work, as Chrome's HTTPS-First mode
     /// warns.
-    static func noHTTPS(http: URL, reason: String) -> String {
+    static func noHTTPS(http: URL, reason: String) -> ErrorPage {
         let host = http.host(percentEncoded: false) ?? "This site"
         return page(heading: "\(host) doesn't support a secure connection",
                     detail: "Over HTTP, anyone on the network can see and change this page, and what you send it. \(reason)",
                     url: http, button: "<form action=\"\(loadHTTPScheme):\"><button>Load over HTTP</button></form>")
     }
 
-    private static func page(heading: String, detail: String, url: URL?, button: String) -> String {
-        """
+    private static func page(heading: String, detail: String, url: URL?, button: String) -> ErrorPage {
+        let address = url?.absoluteString ?? ""
+        let copy = "<form action=\"\(copyScheme):\"><button onclick=\"this.textContent = 'Copied'\">Copy</button></form>"
+        let html = """
         <!doctype html><meta charset="utf-8"><title>\(escape(heading))</title>
         <style>
         :root { color-scheme: light dark; }
@@ -1478,10 +1503,12 @@ enum ErrorPage {
         main { max-width: 34em; padding: 2em; }
         h1 { font-size: 20px; font-weight: 600; margin: 0 0 .5em; }
         p { color: GrayText; line-height: 1.5; margin: .3em 0; overflow-wrap: anywhere; }
-        button { font: inherit; margin-top: 1em; padding: .3em 1em; }
+        form { display: inline-block; margin: 1em .5em 0 0; }
+        button { font: inherit; padding: .3em 1em; }
         </style>
-        <main><h1>\(escape(heading))</h1><p>\(escape(detail))</p><p>\(escape(url?.absoluteString ?? ""))</p>\(button)</main>
+        <main><h1>\(escape(heading))</h1><p>\(escape(detail))</p><p>\(escape(address))</p>\(button)\(copy)</main>
         """
+        return ErrorPage(html: html, text: [heading, detail, address].filter { !$0.isEmpty }.joined(separator: "\n"))
     }
 
     static func escape(_ s: String) -> String {
