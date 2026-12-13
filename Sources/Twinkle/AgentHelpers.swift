@@ -224,8 +224,26 @@ enum AgentHelpers {
       };
       const label = (n, e) => `[${n}] ${role(e) || e.localName} ${JSON.stringify(cut(name(e, role(e)), 60))}`;
 
+      // Tells Twinkle what's being done, for the recording: where the element
+      // is now, before it's scrolled to, and what's typed into a password
+      // field, to keep that out.
+      const isSecret = e => e.type === 'password' || getComputedStyle(e).webkitTextSecurity?.match(/disc|circle|square/)
+        || /password|one-time-code|cc-number|cc-csc/.test(e.autocomplete || '');
+      const tell = (text, e, secret) => {
+        try {
+          let box;
+          if (e && window === window.top) {
+            const r = e.getBoundingClientRect();
+            const l = Math.max(0, r.left), t = Math.max(0, r.top), w = Math.min(innerWidth, r.right) - l, h = Math.min(innerHeight, r.bottom) - t;
+            if (w > 0 && h > 0) box = [l / innerWidth, t / innerHeight, w / innerWidth, h / innerHeight];
+          }
+          webkit.messageHandlers.twinkleActs.postMessage({ text, ...(box && { box }), ...(secret && { secret }) });
+        } catch (e) {}
+      };
+
       function click(n) {
         const e = el(n);
+        tell(`Clicked ${label(n, e)}`, e);
         e.scrollIntoView({ block: 'center', inline: 'center' });
         const r = e.getBoundingClientRect();
         const at = { bubbles: true, cancelable: true, composed: true, view: window, button: 0,
@@ -249,6 +267,7 @@ enum AgentHelpers {
         const e = el(n);
         value = String(value ?? '');
         if (e.localName === 'select') return select(n, value);
+        tell(isSecret(e) ? `Typed ••• in ${label(n, e)}` : `Typed ${JSON.stringify(cut(value, 200))} in ${label(n, e)}`, e, isSecret(e) && value);
         e.scrollIntoView({ block: 'center' });
         e.focus({ preventScroll: true });
         // Typing as the editor does (beforeinput, input), which every
@@ -277,6 +296,7 @@ enum AgentHelpers {
         const o = options.find(o => o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want)
           || options.find(o => o.text.toLowerCase().includes(want));
         if (!o) throw new Error(`[${n}] has no option like ${choice}. Its options: ${options.map(o => clean(o.text)).join(', ')}`);
+        tell(`Chose ${JSON.stringify(clean(o.text))} in ${label(n, e)}`, e);
         e.value = o.value;
         e.dispatchEvent(new Event('input', { bubbles: true }));
         e.dispatchEvent(new Event('change', { bubbles: true }));
@@ -286,6 +306,7 @@ enum AgentHelpers {
       function press(key, n) {
         const e = n == null ? (document.activeElement || document.body) : el(n);
         if (n != null) e.focus({ preventScroll: true });
+        tell(`Pressed ${key.length === 1 && isSecret(e) ? 'a key' : key}${n == null ? '' : ' in ' + label(n, e)}`, n == null ? null : e);
         const codes = { Enter: 'Enter', Escape: 'Escape', Tab: 'Tab', ArrowDown: 'ArrowDown', ArrowUp: 'ArrowUp',
           ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', Backspace: 'Backspace', ' ': 'Space' };
         const init = { key, code: codes[key] || (key.length === 1 ? 'Key' + key.toUpperCase() : key),
@@ -303,6 +324,7 @@ enum AgentHelpers {
         else if (where === 'top') scrollTo(0, 0);
         else if (where === 'bottom') scrollTo(0, document.documentElement.scrollHeight);
         else throw new Error('scroll(n), or "down", "up", "top", "bottom"');
+        tell(typeof where === 'number' ? `Scrolled to ${label(where, el(where))}` : where === 'top' || where === 'bottom' ? `Scrolled to the ${where}` : `Scrolled ${where}`);
         return `scrolled to ${Math.round(scrollY)}`;
       }
 
@@ -379,6 +401,12 @@ enum AgentHelpers {
 
     Plain DOM code works too. Add `with page world` to run in the page's own world instead, to reach its variables; \
     `twinkle` isn't there.
+
+    ## Say why
+
+    What you do in a tab is recorded, with screenshots, for the user to look through later. It shows what you did, not why, \
+    so say that: `note "Comparing the two cheapest lamps" in t` before each new stretch of work, and when you decide \
+    something or find what you came for. A short sentence each time, not one for every click.
 
     ## Things to know
 

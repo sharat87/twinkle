@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         _ = AppState.shared
         Task { await AppState.shared.removeOrphanedStores() }
         Blocker.shared.start()
+        Recorder.shared.prune()
         NSApp.mainMenu = MainMenu.build(app: self)
         NotificationCenter.default.addObserver(forName: .containersChanged, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MainMenu.rebuildContainerMenus() }
@@ -63,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationWillTerminate(_ notification: Notification) {
         saveSessions()
+        Recorder.shared.flush()
         if restarting { relaunch() }
     }
 
@@ -259,6 +261,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         AppState.shared.clearHistory()
         Status.show("History cleared.")
+    }
+
+    /// What agents did, in a tab of its own (Recorder).
+    @objc func showRecordings(_ sender: Any?) {
+        guard let controller = activeController else { return }
+        controller.openTab(url: RecordingPages.home, container: AppState.shared.recordingsContainer.id, exempt: true)
+        controller.showWindow(nil)
+        NSApp.activate()
     }
 
     @objc func openDownloads(_ sender: Any?) {

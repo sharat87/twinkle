@@ -68,6 +68,7 @@ Everything lives in Twinkle's sandbox container, in `~/Library/Containers/dev.tw
 | `filters/cache/` | Downloaded filter lists, refreshed every 4 days. |
 | `bookmarks.json` | Bookmarks (yours, and imported), searched by the address bar. |
 | `history.sqlite` | Pages visited (address, title, visits, last visit), kept 180 days. Not written for temporary containers. History › Clear History empties it. |
+| `recordings/` | What agents did through AppleScript: a folder each, with `steps.jsonl` and screenshots, kept 14 days. |
 | `site-icons/` | Site icons for the tab list, small PNGs per host and appearance. Not written for temporary containers. |
 
 The Twinkle menu opens each of these. WebKit keeps each container's site data in the container's `Library/WebKit/`. When a container is gone from `settings.json`, its cookies and site data are deleted at the next launch.
@@ -218,6 +219,14 @@ Scripts click and type through the page's DOM, so the page sees `isTrusted: fals
 
 macOS asks once per app (Terminal, your agent) before it may script Twinkle.
 
+### Agent recordings
+
+What a script or agent does in a tab is recorded, for you to look through later, like a Playwright trace: each command in order, with its script and result, the page before and after it, and a box around what it clicked or typed in. Tools › Agent Recordings lists them by day, in a tab; in a recording, ↑/↓ go through the steps and ←/→ switch between before and after. `note "Comparing the two cheapest" in t` adds the agent's own words, and `agent guide` asks agents to use it.
+
+It's always on, starting with a script's first command in a tab (reading tabs' addresses and titles doesn't count), and covers the temporary containers scripts make, though those otherwise leave no history. Recordings are kept for 14 days, or 2 GB, only in Twinkle's sandbox container. Scripts can't read them: the pages open only in a container of their own, closed to AppleScript.
+
+Passwords typed into password fields are blanked in the steps, where they can be told apart. Anything else on the page is in its screenshots, including what you type there yourself while an agent is at work. To delete a recording, delete its folder (Twinkle › Show Twinkle Folder).
+
 ### Alfred
 
 `t <query>` in Alfred searches Twinkle's bookmarks (★) and history (🕒), using `search` above; ↩ opens the page in Twinkle, ⌘C copies its address. Twinkle has to be running. Build and import it with:
@@ -259,6 +268,8 @@ Sources/Twinkle/       The macOS app (AppKit + WKWebView).
   AppState                 settings/containers files, one data store per container
   Downloads                WKDownload to the downloads folder
   Favicons                 site icons, fetched without cookies
+  Scripting                AppleScript commands; AgentHelpers has what agents get
+  Recorder                 records what scripts do, for Tools › Agent Recordings
   JSONViewer               pretty-prints JSON responses
   AddressSuggestions       the address bar's dropdown
   Debug                    inspection hook used by debug.sh

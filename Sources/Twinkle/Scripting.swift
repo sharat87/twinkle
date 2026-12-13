@@ -106,7 +106,9 @@ extension Tab {
         set {
             guard Scripting.check(self), let url = Scripting.url(newValue) else { return }
             markActive()
+            let step = Recorder.shared.begin(.open, "Opened \(url.absoluteString)", in: self)
             load(url)
+            Recorder.shared.end(step, showing: true)
         }
     }
 
@@ -126,7 +128,15 @@ extension Tab {
     }
 
     @objc func handleCloseScriptCommand(_ command: NSCloseCommand) -> Any? {
-        if Scripting.check(self) { host?.tabWantsClose(self) }
+        guard Scripting.check(self) else { return nil }
+        Recorder.shared.end(Recorder.shared.begin(.close, "Closed the tab", in: self))
+        // Once the recording has seen how the last step came out.
+        nonisolated(unsafe) let command = command
+        command.suspendExecution()
+        Recorder.shared.beforeClosing(self) {
+            self.host?.tabWantsClose(self)
+            command.resumeExecution(withResult: nil)
+        }
         return nil
     }
 
@@ -200,7 +210,9 @@ final class NewTabCommand: NSScriptCommand {
                 container = state.newScriptTemporaryContainer()
             }
             let tab = browser.openTab(url: url, container: container.id, select: false, exempt: true)
+            let step = Recorder.shared.begin(.open, "Opened \(url.absoluteString)", in: tab)
             _ = tab.viewForDisplay()
+            Recorder.shared.end(step, showing: true)
             result = tab
         }
         return result
@@ -212,18 +224,24 @@ final class NewTabCommand: NSScriptCommand {
 @MainActor
 final class ScriptCall {
     private var command: NSScriptCommand?
+    /// For the recording: it's over, with this error if any.
+    var onEnd: ((String?) -> Void)?
+    var isOver: Bool { command == nil }
 
     init(_ command: NSScriptCommand) { self.command = command }
 
     func finish(_ result: Any?) {
         guard let command else { return }
         self.command = nil
+        onEnd?(nil)
         command.resumeExecution(withResult: result)
     }
 
-    func fail(_ message: String) {
+    /// `expected`: not a failure to the recording, only to the caller.
+    func fail(_ message: String, expected: Bool = false) {
         guard let command else { return }
         self.command = nil
+        onEnd?(expected ? nil : message)
         command.scriptErrorNumber = errAEEventFailed
         command.scriptErrorString = message
         command.resumeExecution(withResult: nil)
@@ -280,10 +298,17 @@ extension Scripting {
     /// the frame whose address has `frameText` in it) for `command`, which
     /// waits meanwhile. In Twinkle's own script world, after the `twinkle`
     /// helpers, unless `pageWorld`. `then` gets the result, and finishes
-    /// the call; errors fail the command.
+    /// the call; errors fail the command. Recorded as `kind`, with the page
+    /// as it was just before and how it came out.
     static func evaluate(_ code: String, in tab: Tab, frame frameText: String?, pageWorld: Bool = false,
-                         command: NSScriptCommand, then: @escaping (Any?, ScriptCall) -> Void) {
+                         recordedAs kind: RecordedStep.Kind = .script, title: String = "Ran a script",
+                         command: NSScriptCommand, then: @escaping (Any?, ScriptCall, Recorder.Entry) -> Void) {
         guard check(tab) else { return }
+        let step = Recorder.shared.begin(kind, title, in: tab, script: kind == .script ? code : nil)
+        func fail(_ message: String, number: Int) {
+            Scripting.fail(message, number: number)
+            Recorder.shared.end(step, error: message)
+        }
         if let message = tab.scriptDialog?.fromScript {
             fail("The page is showing a dialog (\(message)), and runs nothing until it's answered: answer dialog true in the tab.",
                  number: errAEEventFailed)
@@ -310,20 +335,40 @@ extension Scripting {
             frame = match.frame
         }
         let call = ScriptCall(command)
+        call.onEnd = { Recorder.shared.end(step, error: $0, showing: kind == .script) }
         tab.scriptCalls.append(call)
         command.suspendExecution()
         let body = pageWorld ? code : AgentHelpers.prelude + code
-        webView.callAsyncJavaScript(body, arguments: [:], in: frame, in: pageWorld ? .page : ScriptFrames.world) { [weak tab] outcome in
-            tab?.scriptCalls.removeAll { $0 === call }
-            switch outcome {
-            case .success(let value):
-                then(value, call)
-            case .failure(let error):
-                let info = (error as NSError).userInfo
-                let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
-                call.fail("JavaScript error: \(message)")
+        let run = { [weak tab] in
+            // The tab may have closed, or gone to another page, meanwhile.
+            guard !call.isOver else { return }
+            ActsHandler.install(in: webView)
+            webView.callAsyncJavaScript(body, arguments: [:], in: frame, in: pageWorld ? .page : ScriptFrames.world) { outcome in
+                tab?.scriptCalls.removeAll { $0 === call }
+                switch outcome {
+                case .success(let value):
+                    if kind != .screenshot { step.step.result = describe(value) }
+                    then(value, call, step)
+                case .failure(let error):
+                    let info = (error as NSError).userInfo
+                    let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                    call.fail("JavaScript error: \(message)")
+                }
             }
         }
+        if kind == .script { Recorder.shared.before(step, in: tab, then: run) } else { run() }
+    }
+
+    /// A script's result as text, for the recording.
+    private static func describe(_ value: Any?) -> String? {
+        guard let value, !(value is NSNull) else { return nil }
+        if let text = value as? String { return text }
+        if let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "true" : "false" }
+        if JSONSerialization.isValidJSONObject(value),
+           let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+            return String(decoding: data, as: UTF8.self)
+        }
+        return String(describing: value)
     }
 }
 
@@ -344,7 +389,7 @@ final class DoJavaScriptCommand: NSScriptCommand {
                 Scripting.fail("Say which tab: do JavaScript \"…\" in active tab of front window.", number: errAEParamMissed)
                 return
             }
-            Scripting.evaluate(code, in: tab, frame: frameText, pageWorld: pageWorld, command: command) { value, call in
+            Scripting.evaluate(code, in: tab, frame: frameText, pageWorld: pageWorld, command: command) { value, call, _ in
                 call.finish(Scripting.result(value))
             }
         }
@@ -361,10 +406,28 @@ final class SnapshotCommand: NSScriptCommand {
         let all = (command.evaluatedArguments?["all"] as? NSNumber)?.boolValue ?? false
         nonisolated(unsafe) let command = command
         MainActor.assumeIsolated {
-            Scripting.evaluate("return twinkle.snapshot({ all: \(all) })", in: tab, frame: frameText, command: command) { value, call in
+            Scripting.evaluate("return twinkle.snapshot({ all: \(all) })", in: tab, frame: frameText, recordedAs: .read,
+                               title: all ? "Read the whole page" : "Read the page", command: command) { value, call, _ in
                 call.finish(value as? String ?? "")
             }
         }
+    }
+}
+
+/// `note "Comparing the two cheapest" in tab`: the agent's own words, for
+/// whoever looks through the recording (Recorder).
+@objc(TwinkleNoteCommand)
+final class NoteCommand: NSScriptCommand {
+    override func performDefaultImplementation() -> Any? {
+        let text = (directParameter as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        MainActor.assumeIsolated {
+            guard let tab = evaluatedArguments?["tab"] as? Tab, !text.isEmpty else {
+                Scripting.fail("Say what, and in which tab: note \"…\" in tab id \"…\".", number: errAEParamMissed)
+                return
+            }
+            if Scripting.check(tab) { Recorder.shared.note(text, in: tab) }
+        }
+        return nil
     }
 }
 
@@ -409,6 +472,10 @@ final class WaitCommand: NSScriptCommand {
                         result = false
                     }
                     guard let result else { return }
+                    if !result, let tab, Scripting.isOpen(tab), AppState.shared.allowsAppleScript(tab.containerID) {
+                        Recorder.shared.end(Recorder.shared.begin(.wait, "Waited for the page", in: tab),
+                                            error: "Still loading after \(timeout.formatted()) seconds.")
+                    }
                     timer.invalidate()
                     command.resumeExecution(withResult: NSNumber(value: result))
                 }
@@ -434,17 +501,23 @@ final class AnswerDialogCommand: NSScriptCommand {
                 return
             }
             tab.markActive()
+            var ok = true
+            var text: String?
             // A direct parameter of type "any" comes as the descriptor itself.
             switch value {
-            case let text as String: dialog.answer(true, text: text)
-            case let ok as NSNumber: dialog.answer(ok.boolValue, text: nil)
+            case let given as String: text = given
+            case let given as NSNumber: ok = given.boolValue
             case let d as NSAppleEventDescriptor:
                 switch d.descriptorType {
-                case typeTrue, typeFalse, typeBoolean: dialog.answer(d.booleanValue, text: nil)
-                default: dialog.answer(true, text: d.stringValue)
+                case typeTrue, typeFalse, typeBoolean: ok = d.booleanValue
+                default: text = d.stringValue
                 }
-            default: dialog.answer(true, text: nil)
+            default: break
             }
+            let answer = text.map { "\"\($0)\"" } ?? (ok ? "OK" : "Cancel")
+            let step = Recorder.shared.begin(.dialog, "Answered \(answer) to \"\(dialog.fromScript ?? "")\"", in: tab)
+            dialog.answer(ok, text: text)
+            Recorder.shared.end(step, showing: true)
         }
         return nil
     }
@@ -459,11 +532,11 @@ final class ScreenshotCommand: NSScriptCommand {
         let marked = (command.evaluatedArguments?["marks"] as? NSNumber)?.boolValue ?? false
         nonisolated(unsafe) let command = command
         MainActor.assumeIsolated {
-            let shoot: (ScriptCall?, [String: Any]?) -> Void = { call, marks in
-                guard let webView = tab.webView else { return }
+            let shoot: (ScriptCall, Recorder.Entry, [String: Any]?) -> Void = { call, step, marks in
+                guard let webView = tab.webView else { return call.fail("The tab has no page.") }
                 Screenshot.take(webView, marks: marks) { png, problem in
-                    let call = call ?? ScriptCall(command)
                     if let png {
+                        Recorder.shared.add(png, to: step)
                         call.finish(png.base64EncodedString())
                     } else {
                         call.fail("No screenshot: \(problem ?? "WebKit gave no image").")
@@ -471,8 +544,9 @@ final class ScreenshotCommand: NSScriptCommand {
                 }
             }
             if marked {
-                Scripting.evaluate("return twinkle.marks()", in: tab, frame: nil, command: command) { value, call in
-                    shoot(call, value as? [String: Any])
+                Scripting.evaluate("return twinkle.marks()", in: tab, frame: nil, recordedAs: .screenshot,
+                                   title: "Took a screenshot, with marks", command: command) { value, call, step in
+                    shoot(call, step, value as? [String: Any])
                 }
             } else {
                 guard Scripting.check(tab) else { return }
@@ -480,8 +554,11 @@ final class ScreenshotCommand: NSScriptCommand {
                     Scripting.fail("The tab has no page.", number: errAEEventFailed)
                     return
                 }
+                let step = Recorder.shared.begin(.screenshot, "Took a screenshot", in: tab)
+                let call = ScriptCall(command)
+                call.onEnd = { Recorder.shared.end(step, error: $0) }
                 command.suspendExecution()
-                shoot(nil, nil)
+                shoot(call, step, nil)
             }
         }
     }

@@ -271,6 +271,21 @@ final class AppState {
         return container
     }
 
+    /// Where Tools › Agent Recordings opens: a temporary container of its
+    /// own, for nothing else (Tab.decide), that scripts can't drive, so an
+    /// agent never gets to read recordings.
+    var recordingsContainer: Container {
+        if let container = recordings, isTemporary(container.id) { return container }
+        let container = Container(name: "Agent Recordings", color: "#8E8E93")
+        temporaries.append(container)
+        recordings = container
+        return container
+    }
+
+    private var recordings: Container?
+
+    func isRecordings(_ id: UUID) -> Bool { recordings?.id == id }
+
     func isTemporary(_ id: UUID?) -> Bool {
         guard let id else { return false }
         return temporaries.contains { $0.id == id }

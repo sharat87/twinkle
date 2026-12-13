@@ -343,10 +343,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// scripting world (ScriptFrames), in a container that allows AppleScript.
     var scriptFrames: [(id: String, frame: WKFrameInfo, url: String, registered: Date)] = []
 
-    func failScriptCalls(_ reason: String) {
+    func failScriptCalls(_ reason: String, expected: Bool = false) {
         let calls = scriptCalls
         scriptCalls = []
-        calls.forEach { $0.fail(reason) }
+        calls.forEach { $0.fail(reason, expected: expected) }
     }
 
     /// Whether the tab may be unloaded: not loading, not playing or
@@ -508,6 +508,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             config.preferences.javaScriptCanOpenWindowsAutomatically = true
             // Media waits for a click; pages can't start sound or video themselves.
             config.mediaTypesRequiringUserActionForPlayback = .all
+            if AppState.shared.isRecordings(containerID) {
+                config.setURLSchemeHandler(RecordingsPage(), forURLScheme: RecordingPages.scheme)
+            }
             let settings = AppState.shared.settings
             config.preferences.setMonospaceFont(settings.monospaceFont, size: settings.monospaceFontSize)
         }
@@ -631,6 +634,17 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func decide(_ action: WKNavigationAction, in webView: WKWebView, preferences: WKWebpagePreferences,
                         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // Recordings are only for tabs of their own, and those show nothing
+        // else: a site you go to from one opens in the first container.
+        let isRecording = action.request.url?.scheme?.lowercased() == RecordingPages.scheme
+        if isRecording || AppState.shared.isRecordings(containerID) {
+            let here = AppState.shared.isRecordings(containerID)
+            decisionHandler(isRecording && here ? .allow : .cancel)
+            if !isRecording, let url = action.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                host?.tab(self, open: url, inAssigned: AppState.shared.defaultContainer.id)
+            }
+            return
+        }
         if action.shouldPerformDownload {
             decisionHandler(.download)
             return
@@ -931,6 +945,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             statusCode = responseStatus
         }
         responseStatus = nil
+        Recorder.shared.committed(self, status: statusCode, problem: showingErrorPage ? errorPageText : nil)
         // The title saved for an unloaded or restored tab was the old page's:
         // a page without a <title> shows its host, not that.
         savedTitle = ""
@@ -1305,7 +1320,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // answer it while it waits for that result.
         if let message = dialog.fromScript {
             failScriptCalls("The page showed a dialog (\(message)) before the script's result came back, and holds it "
-                + "until the dialog is answered: answer dialog true (or false, or the text for a prompt) in the tab.")
+                + "until the dialog is answered: answer dialog true (or false, or the text for a prompt) in the tab.", expected: true)
         }
         dialog.onFinish = { [weak self, weak dialog] in
             guard let self, let dialog else { return }

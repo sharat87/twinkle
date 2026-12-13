@@ -510,7 +510,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
         if tabs.isEmpty {
             selected = -1
-            openTab(url: nil, container: closing.last?.containerID ?? AppState.shared.defaultContainer.id)
+            // Not a temporary container that went with it.
+            let container = AppState.shared.container(closing.last?.containerID) ?? AppState.shared.defaultContainer
+            openTab(url: nil, container: container.id)
             return
         }
         let next: Int
@@ -1157,7 +1159,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private var currentContainer: UUID { current?.containerID ?? AppState.shared.defaultContainer.id }
 
     @objc func newTab(_ sender: Any?) {
-        openTab(url: nil, container: currentContainer, at: selected + 1)
+        let state = AppState.shared
+        openTab(url: nil, container: state.isRecordings(currentContainer) ? state.defaultContainer.id : currentContainer, at: selected + 1)
     }
 
     @objc func newTabInContainer(_ sender: NSMenuItem) {

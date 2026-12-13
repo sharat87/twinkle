@@ -146,6 +146,8 @@ enum MainMenu {
             camera,
             microphone,
             .separator(),
+            item("Agent Recordings", #selector(AppDelegate.showRecordings(_:)), target: app),
+            .separator(),
             item("Reload Filter Lists", #selector(AppDelegate.reloadFilterLists(_:)), target: app),
             item("Download Filter Lists Now", #selector(AppDelegate.downloadFilterLists(_:)), target: app),
             .separator(),

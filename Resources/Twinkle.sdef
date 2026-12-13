@@ -117,6 +117,14 @@
 			<result type="text" description="The guide, in Markdown."/>
 		</command>
 
+		<command name="note" code="TwnkNote" description="Says what you're doing and why, for the user looking through the tab's recording later (Tools › Agent Recordings). Only in a container that allows AppleScript.">
+			<cocoa class="TwinkleNoteCommand"/>
+			<direct-parameter type="text" description="A short sentence."/>
+			<parameter name="in" code="Ttab" type="tab" description="The tab.">
+				<cocoa key="tab"/>
+			</parameter>
+		</command>
+
 		<command name="snapshot" code="TwnkSnap" description="The tab's page as text, to read and act on: [12] button &quot;Add to cart&quot; for each thing that can be acted on (role, name, state; * when new since the last snapshot), plain lines for text, # for headings. Act with do JavaScript &quot;return twinkle.click(12)&quot;. Only in a container that allows AppleScript.">
 			<cocoa class="TwinkleSnapshotCommand"/>
 			<direct-parameter type="tab" description="The tab."/>

@@ -1055,3 +1055,77 @@ import CommonCrypto
         #expect(BookmarksHTML.parse(html) == [bookmarks[0], Bookmark(title: "https://untitled.example/", url: "https://untitled.example/")])
     }
 }
+
+@Suite struct RecordingTests {
+    private func store() -> RecordingStore {
+        RecordingStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("recordings-\(UUID().uuidString)"))
+    }
+
+    @Test func stepsReadBack() throws {
+        let store = store()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let recording = Recording(id: Recording.newID(Date()), started: Date(), container: "Agent")
+        try store.create(recording)
+        var first = RecordedStep(number: 1, kind: .script, at: Date(), title: "Ran a script")
+        try store.append(first, to: recording.id)
+        try store.append(RecordedStep(number: 2, kind: .note, at: Date(), title: "Why"), to: recording.id)
+        first.acts = [.init(text: "Clicked [1] link \"A\"", box: [0, 0.5, 0.1, 0.1])]
+        try store.append(first, to: recording.id)
+        // Cut short by a crash.
+        let file = store.folder(recording.id).appendingPathComponent("steps.jsonl")
+        try (Data(contentsOf: file) + Data("{\"number\":3,\"ki".utf8)).write(to: file)
+
+        let loaded = try #require(store.load(recording.id))
+        #expect(loaded.0 == recording)
+        #expect(loaded.1.map(\.number) == [1, 2])
+        #expect(loaded.1[0].summary == "Clicked [1] link \"A\"")
+        #expect(store.ids() == [recording.id])
+    }
+
+    @Test func oldOnesGo() throws {
+        let store = store()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let ids = (1...3).map { Recording.newID(Date(timeIntervalSince1970: Double($0) * 1000)) }
+        for id in ids { try store.create(Recording(id: id, started: Date(), container: "")) }
+        store.prune(now: Date(), keeping: [])
+        #expect(store.ids().count == 3)
+        // Over the size: the newest goes over it too, but is being made.
+        store.prune(now: Date(), keeping: [ids[2]], maxBytes: 1)
+        #expect(store.ids() == [ids[2]])
+        store.prune(now: Date().addingTimeInterval(15 * 86_400), keeping: [])
+        #expect(store.ids().isEmpty)
+    }
+
+    @Test func passwordsMasked() {
+        var secrets = Secrets()
+        secrets.add("it's \"so\" \\ secret")
+        secrets.add("7")
+        #expect(secrets.mask(#"fill(17, 'it\'s "so" \\ secret'); fill(2, "7")"#) == #"fill(17, '•••'); fill(2, "•••")"#)
+        #expect(secrets.mask(#"{"a":"it's \"so\" \\ secret"}"#) == #"{"a":"•••"}"#)
+    }
+
+    @Test(arguments: ["../../settings.json", "..", "20260101-000000-abcdef01x"])
+    func onlyRecordings(id: String) {
+        #expect(store().image("1.jpg", in: id) == nil)
+        #expect(store().load(id) == nil)
+        #expect(store().image(id, in: "20260101-000000-abcdef01") == nil)
+    }
+
+    @Test func requests() {
+        #expect(RecordingPages.Request(RecordingPages.home) == .list)
+        #expect(RecordingPages.Request(URL(string: "twinkle://recordings/a/1.jpg")!) == .image("1.jpg", in: "a"))
+        #expect(RecordingPages.Request(URL(string: "twinkle://elsewhere/")!) == nil)
+    }
+
+    @Test func pagesEscape() {
+        let bad = "<script>alert(1)</script>\"'"
+        var step = RecordedStep(number: 1, kind: .script, at: Date(), title: bad)
+        step.acts = [.init(text: bad, box: [0, 0, 1, 1]), .init(text: bad)]
+        (step.script, step.result, step.error, step.url, step.before) = (bad, bad, bad, bad, bad)
+        let recording = Recording(id: "x", started: Date(), container: bad)
+        for html in [RecordingPages.recording(recording, [step]), RecordingPages.list([(recording, [step])])] {
+            #expect(!html.contains("<script>alert"))
+            #expect(html.contains("&lt;script&gt;alert"))
+        }
+    }
+}
