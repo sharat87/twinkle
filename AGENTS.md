@@ -2,7 +2,7 @@
 
 ## Scope
 
-Twinkle is deliberately minimal and meant to be finished soon (see the README). Don't add UI surface: no preference panes, toolbar buttons, command palette or in-app editors. Configuration is a JSON file the user edits; a command is a menu item (that's how it gets a shortcut and is found by Alfred/Raycast). Permissions are denied, not prompted; camera and mic can be allowed per site from the Tools menu or settings.json, never in containers open to AppleScript. If a feature seems to need more than that, ask first.
+Twinkle is deliberately minimal (see the README). Don't add UI surface: no preference panes, toolbar buttons, command palette or in-app editors. Configuration is a JSON file the user edits; a command is a menu item (that's how it gets a shortcut and is found by Alfred/Raycast). Permissions are denied, not prompted; camera and mic can be allowed per site from the Tools menu or settings.json, never in containers open to AppleScript. If a feature seems to need more than that, ask first.
 
 ## Build, test, run
 

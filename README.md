@@ -1,11 +1,11 @@
 # <img src="docs/icon.png" alt="" width="40" align="absmiddle"> Twinkle
 
-A minimal web browser for macOS, built on the system's WebKit. It's meant to be *finished*: a small, fixed set of features that stay put, not a growing list.
+A minimal web browser for macOS, built on the system's WebKit. Small on purpose: no toolbar, no preferences window, just your tabs and the page.
 
 - Built on system WebKit. Not Chromium.
 - Light and fast.
 - HTTPS first. If that fails, a warning with a button to load it over HTTP, as in Chrome. Plain HTTP pages say "Not Secure".
-- Containers with distinct cookiejars, like Firefox.
+- Containers with distinct cookiejars, like Firefox. A single site's cookies can be copied from one to another.
 - Sign-in links from other apps (`aws login` and the like) ask which container to open in. Reopening a link in another container starts from its original address, not where it redirected.
 - MRU tab switching like Firefox, SublimeText, iTerm2 etc.
 - Hints mode, like Pentadactyl or Vimium, with Cmd-I. Cmd-Shift-I focuses the text field you last typed in, or the first one.
@@ -17,7 +17,8 @@ A minimal web browser for macOS, built on the system's WebKit. It's meant to be 
 - Permissions are denied, never prompted for. Camera and mic can be allowed per site, each on its own, from the Tools menu. Screen capture never.
 - Passkeys and security keys always rejected, both setting up and signing in, with no prompt.
 - Tabs on the right side.
-- No MCP. There's AppleScript support, which your agent can use.
+- No MCP. There's AppleScript support, which your agent can use, only in the containers you open to it (and temporary ones it makes).
+- What an agent does in a tab is recorded, with screenshots, to look through later: Tools › Agent Recordings.
 - Idle tabs unload to keep a low footprint.
 - Shows response status code, like `200 OK` next to address bar.
 - Of course, ad & tracker blocking. Cookie banners hidden too, with EasyList's cookie list.

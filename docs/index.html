@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twinkle — a minimal web browser for macOS</title>
-<meta name="description" content="A minimal, keyboard-first web browser for macOS, built on the system's WebKit. Containers, hints, MRU tabs, ad blocking. Meant to be finished.">
+<meta name="description" content="A minimal, keyboard-first web browser for macOS, built on the system's WebKit. Containers, hints, MRU tabs, ad blocking. Small on purpose.">
 <meta name="color-scheme" content="light dark">
 <meta property="og:title" content="Twinkle">
-<meta property="og:description" content="A minimal web browser for macOS, built on the system's WebKit. Meant to be finished.">
+<meta property="og:description" content="A minimal web browser for macOS, built on the system's WebKit. Small on purpose.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://twinkle.sharats.me/screenshot-light.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -210,7 +210,7 @@
 <header class="wrap">
   <img class="icon" src="app-icon.png" alt="">
   <h1>Twinkle</h1>
-  <p class="lede">A minimal web browser for macOS, built on the system's WebKit. <strong>Meant to be finished</strong>: a small set of features that stay put, not a growing list.</p>
+  <p class="lede">A minimal web browser for macOS, built on the system's WebKit. <strong>Small on purpose</strong>: no toolbar, no preferences window, just your tabs and the page.</p>
   <div class="actions">
     <a class="button primary" href="#install">Get Twinkle</a>
     <a class="button" href="https://github.com/sharat87/twinkle">Source on GitHub</a>
@@ -244,6 +244,9 @@
 <span class="dot has l" tabindex="0" style="left:22.67%;top:62.50%"><span class="pop"><b>Status code</b>The response status, like <code>200 OK</code>, sits beside the address.</span></span>
 <span class="dot has l" tabindex="0" style="left:12.67%;top:50.00%"><span class="pop"><b>Monospace address bar</b>Look-alike letters in a phishing URL are easy to tell apart.</span></span>
 <span class="dot has" tabindex="0" style="left:32.67%;top:37.50%"><span class="pop"><b>Settings are a file</b><code>settings.json</code>, no preferences window. Reloaded when you switch back.</span></span>
+<span class="dot has l" tabindex="0" style="left:27.67%;top:25.00%"><span class="pop"><b>Copy one site’s cookies</b>Hand a single site’s sign-in to another container, and nothing else with it.</span></span>
+<span class="dot has l" tabindex="0" style="left:27.67%;top:75.00%"><span class="pop"><b>Containers for agents</b>Let agents drive the containers you choose, with AppleScript. They can’t touch the rest.</span></span>
+<span class="dot has" tabindex="0" style="left:32.67%;top:62.50%"><span class="pop"><b>Agent recordings</b>Look back over what an agent did: every step, with its script and screenshots.</span></span>
 <span class="dot has below" tabindex="0" style="left:43.33%;top:29.17%"><span class="pop"><b>Containers</b>Separate cookie jars per container, like Firefox’s Multi-Account Containers.</span></span>
 <span class="dot has below" tabindex="0" style="left:52.67%;top:28.33%"><span class="pop"><b>Recent-order ⌃Tab</b>⌃Tab goes to the tab you used last, like Firefox’s option for it.</span></span>
 <span class="dot has" tabindex="0" style="left:43.33%;top:70.83%"><span class="pop"><b>Ad blocking built in</b>Like Brave Shields: EasyList and your own rules, no extension.</span></span>
@@ -274,6 +277,7 @@
         <h3>Private by default</h3>
         <ul>
           <li>Containers with their own cookie jars, like Firefox's. Sites can be pinned to one.</li>
+          <li>Copy a single site's cookies to another container, to share that sign-in and no other.</li>
           <li>Sign-in links from other apps (<code>aws login</code> and friends) ask which container to open in.</li>
           <li>Ad and tracker blocking, with EasyList and your own rules. Cookie banners hidden, too.</li>
           <li>Tracking parameters like <code>utm_source</code> and <code>fbclid</code> come off links before they load.</li>
@@ -308,6 +312,7 @@
           <li>Idle tabs unload after a while, so a hundred open tabs stay cheap.</li>
           <li>Address suggestions in about 2&nbsp;ms a keystroke, across 50,000 pages.</li>
           <li>AppleScript for your scripts, agents and launchers, kept away from containers you haven't opened to it.</li>
+          <li>What an agent does in a tab is recorded, step by step with screenshots, for you to look through later.</li>
         </ul>
       </div>
     </div>
@@ -325,7 +330,6 @@
       <li>No accounts or sync, just local data.
       <li>Permission prompts are auto-NO for most things.
       <li>No AI sidebar. No MCP either; there's AppleScript.
-      <li>No roadmap. It's meant to be finished.
     </ul>
   </div>
 </section>
