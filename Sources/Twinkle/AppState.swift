@@ -598,4 +598,30 @@ extension NSImage {
             return true
         }
     }
+
+    /// A bitten cookie with chips, tinted like a symbol: SF Symbols has none.
+    static func cookie(size: CGFloat, description: String) -> NSImage {
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            // In sixteenths of the size, from the bottom left.
+            let unit = rect.width / 16
+            func circle(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat) -> NSRect {
+                NSRect(x: (x - radius) * unit, y: (y - radius) * unit, width: 2 * radius * unit, height: 2 * radius * unit)
+            }
+            let outsideBite = NSBezierPath(rect: rect)
+            outsideBite.windingRule = .evenOdd
+            outsideBite.appendOval(in: circle(13.8, 13.8, 4.2))
+            outsideBite.addClip()
+            let cookie = NSBezierPath(ovalIn: circle(8, 8, 7.5))
+            cookie.windingRule = .evenOdd
+            for chip in [circle(6.2, 11.2, 1.3), circle(4.6, 6.4, 1.2), circle(9, 7.6, 1.3), circle(8.2, 3.4, 1.1), circle(12.2, 5.4, 1.1)] {
+                cookie.appendOval(in: chip)
+            }
+            NSColor.black.setFill()
+            cookie.fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = description
+        return image
+    }
 }

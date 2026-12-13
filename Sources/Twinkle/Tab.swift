@@ -1264,9 +1264,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         let site = pendingURL?.host() ?? "This link"
         list.setAccessibilityLabel("Container to open \(site) in")
         if let host = pendingURL?.host() {
-            let badge = NSImage(systemSymbolName: "key.fill", accessibilityDescription: "Has cookies or site data")?
-                .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
-            let tip = "Has cookies or site data for \(site)"
+            let tip = "This container already has cookies or site data for \(site)"
+            let badge = NSImage.cookie(size: 15, description: tip)
             for (row, id) in containers.map(\.id).enumerated() {
                 AppState.shared.hasSiteData(forHost: host, in: id) { [weak list] hasData in
                     if hasData { list?.setBadge(badge, toolTip: tip, at: row) }
