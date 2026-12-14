@@ -225,6 +225,7 @@ final class Recorder {
     }
 
     /// The last screenshot of a tab about to close, if a step waits for one.
+    /// `then` may run before this returns.
     func beforeClosing(_ tab: Tab, then: @escaping () -> Void) {
         let waiting = open.filter { $0.wantsAfter && $0.recording.tab === tab }
         guard !waiting.isEmpty else { return then() }

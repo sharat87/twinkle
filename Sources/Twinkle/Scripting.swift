@@ -130,12 +130,19 @@ extension Tab {
     @objc func handleCloseScriptCommand(_ command: NSCloseCommand) -> Any? {
         guard Scripting.check(self) else { return nil }
         Recorder.shared.end(Recorder.shared.begin(.close, "Closed the tab", in: self))
-        // Once the recording has seen how the last step came out.
+        // Once the recording has seen how the last step came out, which is
+        // often right away. The command waits only if not: resumed before
+        // this returns, it'd be sent here again, until the stack runs out.
         nonisolated(unsafe) let command = command
-        command.suspendExecution()
+        var closed = false, suspended = false
         Recorder.shared.beforeClosing(self) {
             self.host?.tabWantsClose(self)
-            command.resumeExecution(withResult: nil)
+            closed = true
+            if suspended { command.resumeExecution(withResult: nil) }
+        }
+        if !closed {
+            suspended = true
+            command.suspendExecution()
         }
         return nil
     }
