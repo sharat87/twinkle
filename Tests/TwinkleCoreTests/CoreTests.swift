@@ -187,6 +187,14 @@ import CommonCrypto
         #expect(result?.label.count == 50)
         #expect(result?.label.hasSuffix("…") == true)
     }
+
+    @Test func selectedSearchNormalizesWhitespaceAndEncodes() {
+        #expect(Address.selectedSearch("hello world")?.absoluteString == "https://duckduckgo.com/?q=hello+world")
+        #expect(Address.selectedSearch("  hello\n\t  world  ")?.absoluteString == "https://duckduckgo.com/?q=hello+world")
+        #expect(Address.selectedSearch("2+2 & 3=5?")?.absoluteString == "https://duckduckgo.com/?q=2%2B2+%26+3%3D5%3F")
+        #expect(Address.selectedSearch("   \n\t  ") == nil)
+        #expect(Address.selectedSearch("") == nil)
+    }
 }
 
 @Suite struct WindowTitleTests {

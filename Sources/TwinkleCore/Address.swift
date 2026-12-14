@@ -35,6 +35,16 @@ public enum Address {
         return URL(string: searchURL.replacingOccurrences(of: "%s", with: encoded))
     }
 
+    /// Turns selected page text into a DuckDuckGo search URL, collapsing
+    /// whitespace and returning nil when nothing searchable is selected.
+    public static func selectedSearch(_ raw: String) -> URL? {
+        let query = raw.components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !query.isEmpty else { return nil }
+        return search(query)
+    }
+
     /// Whether two addresses are the same page, for reusing an open tab:
     /// scheme and host ignore case, and `https://a.com` is `https://a.com/`.
     public static func samePage(_ a: URL, _ b: URL) -> Bool {

@@ -6,6 +6,7 @@ import WebKit
 private final class TwinkleWebView: WKWebView {
     var contextMenuFrameURL: URL?
     var contextMenuSelectedURL: Address.SelectedURL?
+    var contextMenuSelectedSearchURL: URL?
     /// The link right-clicked, if any.
     var contextMenuLinkURL: URL?
     var onOpenInNewTab: ((URL) -> Void)?
@@ -25,6 +26,15 @@ private final class TwinkleWebView: WKWebView {
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
         let searchIndex = menu.items.firstIndex { $0.identifier?.rawValue == "WKMenuItemIdentifierSearchWeb" }
+        // WebKit's built-in Search Web hands off to the system default browser;
+        // retarget it to open a DuckDuckGo search in a new Twinkle tab instead.
+        if let searchIndex {
+            let searchItem = menu.items[searchIndex]
+            searchItem.title = "Search with DuckDuckGo"
+            searchItem.target = self
+            searchItem.action = #selector(searchSelectedText(_:))
+            searchItem.representedObject = contextMenuSelectedSearchURL
+        }
         let isSelectionMenu = searchIndex != nil
             || menu.items.contains { $0.identifier?.rawValue == "WKMenuItemIdentifierCopy" }
         if isSelectionMenu, let selected = contextMenuSelectedURL {
@@ -60,7 +70,39 @@ private final class TwinkleWebView: WKWebView {
         super.didCloseMenu(menu, with: event)
         contextMenuFrameURL = nil
         contextMenuSelectedURL = nil
+        contextMenuSelectedSearchURL = nil
         contextMenuLinkURL = nil
+    }
+
+    @objc private func searchSelectedText(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL {
+            onOpenInNewTab?(url)
+            return
+        }
+        // Right-clicking an unselected word lets WebKit select it after the
+        // DOM contextmenu event; read the active selection now.
+        evaluateJavaScript(
+            """
+            (function () {
+                var el = document.activeElement;
+                if (el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT")) {
+                    if (el.type !== "password" && typeof el.selectionStart === "number" && el.selectionEnd > el.selectionStart) {
+                        return el.value.slice(el.selectionStart, el.selectionEnd);
+                    }
+                    return "";
+                }
+                var sel = window.getSelection();
+                return sel && !sel.isCollapsed ? sel.toString() : "";
+            })()
+            """,
+            in: nil,
+            in: .defaultClient
+        ) { [weak self] result in
+            guard case .success(let value) = result,
+                  let raw = value as? String,
+                  let url = Address.selectedSearch(raw) else { return }
+            self?.onOpenInNewTab?(url)
+        }
     }
 
     @objc private func copyCleanLink(_ sender: NSMenuItem) {
@@ -92,7 +134,9 @@ private final class ContextMenuHandler: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let webView, message.webView === webView, let body = message.body as? [String: Any] else { return }
-        webView.contextMenuSelectedURL = (body["text"] as? String).flatMap(Address.selectedURL)
+        let rawText = body["text"] as? String
+        webView.contextMenuSelectedURL = rawText.flatMap(Address.selectedURL)
+        webView.contextMenuSelectedSearchURL = rawText.flatMap(Address.selectedSearch)
         webView.contextMenuLinkURL = (body["link"] as? String).flatMap(URL.init(string:))
 
         guard !message.frameInfo.isMainFrame else {
