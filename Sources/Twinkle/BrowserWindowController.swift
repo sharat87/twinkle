@@ -315,18 +315,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         findField.action = #selector(findFieldEntered(_:))
         findField.sendsSearchStringImmediately = false
         findField.sendsWholeSearchString = true
-        findField.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        findField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        findField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         findResult.textColor = .secondaryLabelColor
         findResult.font = UI.font
+        findResult.isHidden = true
+        findResult.setContentHuggingPriority(.required, for: .horizontal)
+        findResult.setContentCompressionResistancePriority(.required, for: .horizontal)
         let done = NSButton(title: "Done", target: self, action: #selector(hideFind(_:)))
         done.bezelStyle = .rounded
         done.font = UI.font
+        done.setContentHuggingPriority(.required, for: .horizontal)
+        done.setContentCompressionResistancePriority(.required, for: .horizontal)
         findBar.orientation = .horizontal
         findBar.spacing = 8
+        findBar.detachesHiddenViews = true
         findBar.edgeInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
         findBar.addArrangedSubview(findField)
         findBar.addArrangedSubview(findResult)
-        findBar.addArrangedSubview(NSView())
         findBar.addArrangedSubview(done)
         findBar.isHidden = true
 
@@ -1121,6 +1127,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         findBar.isHidden = true
         findBarHeight.constant = 0
         findResult.stringValue = ""
+        findResult.isHidden = true
         if let responder = current?.pageResponder { window?.makeFirstResponder(responder) }
     }
 
@@ -1145,6 +1152,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         config.caseSensitive = false
         webView.find(text, configuration: config) { [weak self] result in
             self?.findResult.stringValue = result.matchFound ? "" : "Not found"
+            self?.findResult.isHidden = result.matchFound
         }
     }
 
