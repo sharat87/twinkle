@@ -339,6 +339,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// When a navigation in the main frame last started, committed or
     /// ended, so `wait for` can tell when the page has settled.
     private(set) var lastNavigationEvent = Date.distantPast
+    /// Bumped on every committed main-frame navigation so chrome overlays (like
+    /// find scrollbar markers) can tell when the page changed.
+    private(set) var navigationID = 0
     /// The page's frames, as they announce themselves to Twinkle's
     /// scripting world (ScriptFrames), in a container that allows AppleScript.
     var scriptFrames: [(id: String, frame: WKFrameInfo, url: String, registered: Date)] = []
@@ -921,6 +924,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        navigationID += 1
         lastNavigationEvent = Date()
         scriptFrames.removeAll { $0.registered < lastNavigationEvent }
         failScriptCalls("The page went to \(webView.url?.absoluteString ?? "another address") before the script finished. "

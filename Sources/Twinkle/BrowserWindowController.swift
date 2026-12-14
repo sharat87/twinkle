@@ -70,6 +70,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private let findBar = NSStackView()
     private let findField = NSSearchField()
     private let findResult = NSTextField(labelWithString: "")
+    private let findMarkers = FindMarkersView()
+    private var findMarkersQuery = ""
+    private var findMarkersNavID = 0
+    private var findMarkersGen = 0
     private let pageArea = NSView()
     private lazy var suggestions = makeSuggestions()
 
@@ -364,6 +368,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         linkBox.addSubview(linkLabel)
         root.addSubview(linkBox)
 
+        findMarkers.translatesAutoresizingMaskIntoConstraints = false
+        findMarkers.isHidden = true
+        root.addSubview(findMarkers)
+
         addressRowCenter = addressRow.centerYAnchor.constraint(equalTo: root.topAnchor, constant: 20)
         addressRowLeading = addressRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 80)
         pageTop = findBar.topAnchor.constraint(equalTo: root.topAnchor, constant: 40)
@@ -390,6 +398,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             linkLabel.trailingAnchor.constraint(equalTo: linkBox.trailingAnchor, constant: -8),
             linkLabel.topAnchor.constraint(equalTo: linkBox.topAnchor, constant: 4),
             linkLabel.bottomAnchor.constraint(equalTo: linkBox.bottomAnchor, constant: -4),
+            findMarkers.topAnchor.constraint(equalTo: pageArea.topAnchor),
+            findMarkers.bottomAnchor.constraint(equalTo: pageArea.bottomAnchor),
+            findMarkers.trailingAnchor.constraint(equalTo: pageArea.trailingAnchor),
+            findMarkers.widthAnchor.constraint(equalToConstant: FindMarkersView.trackWidth),
         ])
         return root
     }
@@ -452,6 +464,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         selected = index
         if changed {
             showLink(nil)
+            clearFindMarkers()
             pageArea.subviews.forEach { $0.removeFromSuperview() }
             if let webView = tab.viewForDisplay() {
                 webView.frame = pageArea.bounds
@@ -624,7 +637,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         guard let row = index(of: tab) else { return }
         table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
         refreshContainerIndicators()
-        if row == selected { updateChrome() }
+        if row == selected {
+            if !findMarkersQuery.isEmpty && tab.navigationID != findMarkersNavID {
+                clearFindMarkers()
+            }
+            updateChrome()
+        }
         scheduleSave()
     }
 
@@ -1058,6 +1076,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     func controlTextDidChange(_ obj: Notification) {
         if (obj.object as? NSTextField) === addressField { suggestions.textChanged() }
+        if (obj.object as? NSTextField) === findField, findField.stringValue.isEmpty {
+            findResult.stringValue = ""
+            findResult.isHidden = true
+            clearFindMarkers()
+        }
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -1070,10 +1093,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     func windowDidResize(_ notification: Notification) {
         alignAddressRow()
         suggestions.reposition()
+        refreshFindMarkersIfVisible()
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) { alignAddressRow() }
-    func windowDidExitFullScreen(_ notification: Notification) { alignAddressRow() }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        alignAddressRow()
+        refreshFindMarkersIfVisible()
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        alignAddressRow()
+        refreshFindMarkersIfVisible()
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         finishSwitcher(commit: true)
@@ -1128,6 +1158,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         findBarHeight.constant = 0
         findResult.stringValue = ""
         findResult.isHidden = true
+        clearFindMarkers()
         if let responder = current?.pageResponder { window?.makeFirstResponder(responder) }
     }
 
@@ -1145,15 +1176,50 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     private func find(backwards: Bool) {
         let text = findField.stringValue
-        guard !text.isEmpty, let webView = current?.webView else { return }
+        guard !text.isEmpty, let tab = current, let webView = tab.webView else {
+            findResult.stringValue = ""
+            findResult.isHidden = true
+            clearFindMarkers()
+            return
+        }
         let config = WKFindConfiguration()
         config.backwards = backwards
         config.wraps = true
         config.caseSensitive = false
         webView.find(text, configuration: config) { [weak self] result in
-            self?.findResult.stringValue = result.matchFound ? "" : "Not found"
-            self?.findResult.isHidden = result.matchFound
+            guard let self else { return }
+            self.findResult.stringValue = result.matchFound ? "" : "Not found"
+            self.findResult.isHidden = result.matchFound
+            if result.matchFound {
+                self.updateFindMarkers(for: text, in: tab)
+            } else {
+                self.clearFindMarkers()
+            }
         }
+    }
+
+    private func clearFindMarkers() {
+        findMarkersGen += 1
+        findMarkersQuery = ""
+        findMarkers.clear()
+    }
+
+    private func updateFindMarkers(for query: String, in tab: Tab) {
+        guard let webView = tab.webView else { clearFindMarkers(); return }
+        findMarkersGen += 1
+        let gen = findMarkersGen
+        findMarkersQuery = query
+        findMarkersNavID = tab.navigationID
+        FindMarkers.collect(query: query, in: webView) { [weak self] result in
+            guard let self, gen == self.findMarkersGen,
+                  self.current === tab, !self.findBar.isHidden else { return }
+            self.findMarkers.update(matches: result.matches, active: result.active)
+        }
+    }
+
+    private func refreshFindMarkersIfVisible() {
+        guard !findBar.isHidden, !findMarkersQuery.isEmpty, let tab = current else { return }
+        updateFindMarkers(for: findMarkersQuery, in: tab)
     }
 
     // MARK: Menu actions (reached through the responder chain)
@@ -1337,6 +1403,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private func setZoom(_ level: Double) {
         guard let tab = current, let webView = tab.webView else { return }
         webView.pageZoom = level
+        refreshFindMarkersIfVisible()
         Status.show("Zoom \(Int((level * 100).rounded()))%")
         guard let host = webView.url?.host(), !AppState.shared.isTemporary(tab.containerID) else { return }
         AppState.shared.setZoom(level, forHost: host)
