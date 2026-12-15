@@ -176,10 +176,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         table.dataSource = self
         table.delegate = self
-        table.registerForDraggedTypes([.twinkleTab])
+        var draggedTypes: [NSPasteboard.PasteboardType] = [
+            .twinkleTab, .fileURL, .URL, .string, .png, .tiff, .html, .rtf, .pdf,
+        ]
+        draggedTypes.append(contentsOf: NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
+        table.registerForDraggedTypes(draggedTypes)
         table.onMiddleClick = { [weak self] row in self?.closeTab(at: row) }
         table.onMouseDown = { [weak self] row in self?.select(row) }
         table.onEmptyClick = { [weak self] in self?.focusPage() }
+        table.onDragHoverSelect = { [weak self] row in
+            guard let self, row != self.selected else { return }
+            self.select(row)
+        }
         root.onMouseDown = { [weak self] in self?.focusPage() }
         table.draggingDestinationFeedbackStyle = .gap
         let menu = NSMenu()
@@ -2316,9 +2324,15 @@ final class SidebarView: NSView {
 }
 
 final class TabTableView: NSTableView {
+    static let dragHoverDelay: TimeInterval = 2.0
+
     var onMiddleClick: ((Int) -> Void)?
     var onMouseDown: ((Int) -> Void)?
     var onEmptyClick: (() -> Void)?
+    var onDragHoverSelect: ((Int) -> Void)?
+
+    private var dragHoverRow: Int?
+    private var dragHoverTimer: Timer?
 
     override var acceptsFirstResponder: Bool { false }
 
@@ -2340,5 +2354,77 @@ final class TabTableView: NSTableView {
         guard event.buttonNumber == 2 else { return super.otherMouseUp(with: event) }
         let row = self.row(at: convert(event.locationInWindow, from: nil))
         if row >= 0 { onMiddleClick?(row) }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if isTabDrag(sender) {
+            cancelDragHover()
+        } else {
+            updateDragHover(sender)
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if isTabDrag(sender) {
+            cancelDragHover()
+        } else {
+            updateDragHover(sender)
+        }
+        return super.draggingUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        cancelDragHover()
+        super.draggingExited(sender)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        cancelDragHover()
+        super.draggingEnded(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        cancelDragHover()
+        return super.performDragOperation(sender)
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        cancelDragHover()
+        super.concludeDragOperation(sender)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { cancelDragHover() }
+    }
+
+    private func isTabDrag(_ sender: NSDraggingInfo) -> Bool {
+        sender.draggingPasteboard.types?.contains(.twinkleTab) == true
+    }
+
+    private func updateDragHover(_ sender: NSDraggingInfo) {
+        let row = self.row(at: convert(sender.draggingLocation, from: nil))
+        guard row >= 0, row != selectedRow else {
+            cancelDragHover()
+            return
+        }
+        guard row != dragHoverRow else { return }
+        cancelDragHover()
+        dragHoverRow = row
+        let timer = Timer(timeInterval: Self.dragHoverDelay, repeats: false) { [weak self] _ in
+            guard let self, let target = self.dragHoverRow else { return }
+            self.dragHoverTimer = nil
+            self.dragHoverRow = nil
+            self.onDragHoverSelect?(target)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        dragHoverTimer = timer
+    }
+
+    private func cancelDragHover() {
+        dragHoverTimer?.invalidate()
+        dragHoverTimer = nil
+        dragHoverRow = nil
     }
 }
