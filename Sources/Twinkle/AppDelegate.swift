@@ -1,5 +1,6 @@
 import AppKit
 import TwinkleCore
+import WebKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
@@ -146,6 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             fillTabsMenu(menu)
             return
         }
+        if menu === MainMenu.tabHistory {
+            fillTabHistoryMenu(menu)
+            return
+        }
         guard menu === MainMenu.moveTabToWindow else { return }
         menu.removeAllItems()
         let source = activeController
@@ -194,6 +199,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
               let controller = controllers.first(where: { $0.tabs.contains { $0 === tab } }),
               let index = controller.tabs.firstIndex(where: { $0 === tab }) else { return }
         controller.select(index)
+        controller.showWindow(nil)
+        NSApp.activate()
+    }
+
+    /// History › Tab History: the current tab's back/forward list, forward
+    /// pages (furthest first), the current page (checked), and back pages
+    /// (nearest first), matching Show Tab History (⌘E).
+    private func fillTabHistoryMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard let tab = activeController?.current,
+              let list = tab.webView?.backForwardList,
+              let current = list.currentItem else {
+            menu.addItem(withTitle: "No Tab History", action: nil, keyEquivalent: "")
+            return
+        }
+        let entries = list.forwardList.reversed() + [current] + list.backList.reversed()
+        for entry in entries {
+            let address = AddressSuggestions.display(entry.url.absoluteString)
+            let title = (entry.title ?? "").isEmpty ? address : entry.title!
+            let item = NSMenuItem(title: title, action: #selector(goToTabHistoryItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entry
+            item.toolTip = entry.url.absoluteString
+            item.image = (Favicons.shared.cached(for: entry.url, container: tab.containerID) ?? TabCell.placeholder).map { icon in
+                let small = icon.copy() as! NSImage
+                small.size = NSSize(width: 16, height: 16)
+                return small
+            }
+            if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
+            if entry === current { item.state = .on }
+            menu.addItem(item)
+        }
+    }
+
+    @objc func goToTabHistoryItem(_ sender: NSMenuItem) {
+        guard let entry = sender.representedObject as? WKBackForwardListItem,
+              let controller = activeController else { return }
+        controller.goToHistoryItem(entry)
         controller.showWindow(nil)
         NSApp.activate()
     }

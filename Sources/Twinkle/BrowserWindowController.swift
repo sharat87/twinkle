@@ -1391,6 +1391,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         suggestions.showHistory(list)
     }
 
+    /// Jumps the current tab to an entry in its back/forward list.
+    func goToHistoryItem(_ item: WKBackForwardListItem) {
+        guard let tab = current, let webView = tab.webView else { return }
+        let list = webView.backForwardList
+        guard list.backList.contains(item) || list.forwardList.contains(item) || list.currentItem === item else { return }
+        if list.currentItem !== item {
+            addressField.stringValue = item.url.absoluteString
+            webView.go(to: item)
+        }
+        window?.makeFirstResponder(tab.pageResponder)
+        updateChrome()
+    }
+
     @objc func zoomIn(_ sender: Any?) {
         guard let webView = current?.webView else { return }
         setZoom(Zoom.step(from: webView.pageZoom, in: true))

@@ -11,6 +11,10 @@ enum MainMenu {
     static let moveTabToWindow = NSMenu(title: "Move Tab to Window")
     /// Filled by the window controller (its delegate) each time it opens.
     static let recentlyClosed = NSMenu(title: "Recently Closed")
+    /// The front tab's back/forward list: filled by the app delegate each time
+    /// it opens (or is read through accessibility, as Alfred's menu bar search
+    /// does), so pages in the tab's history can be jumped to by name.
+    static let tabHistory = NSMenu(title: "Tab History")
     /// The front window's tabs, as in its tab list: filled by the app
     /// delegate each time it opens (or is read through accessibility, as
     /// Alfred's menu bar search does), so each tab can be found by name.
@@ -102,10 +106,14 @@ enum MainMenu {
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ]))
 
+        tabHistory.delegate = app
+        let tabHistoryItem = NSMenuItem(title: "Tab History", action: nil, keyEquivalent: "")
+        tabHistoryItem.submenu = tabHistory
         main.addItem(submenu("History", [
             item("Back", #selector(BrowserWindowController.goBack(_:)), "["),
             item("Forward", #selector(BrowserWindowController.goForward(_:)), "]"),
             item("Show Tab History", #selector(BrowserWindowController.showTabHistory(_:)), "e"),
+            tabHistoryItem,
             item("Follow Link…", #selector(BrowserWindowController.followLink(_:)), "i"),
             item("Focus First Field", #selector(BrowserWindowController.focusFirstField(_:)), "i", [.command, .shift]),
             .separator(),
