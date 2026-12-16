@@ -11,7 +11,7 @@ import WebKit
 /// tab, ⇥ puts the chosen address in the field to edit, ⎋ closes.
 ///
 /// History › Show Tab History lists the tab's back/forward list in it
-/// instead (see showHistory), until you type.
+/// instead (see showHistory), fuzzy-filtered as you type.
 @MainActor
 final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     struct Row {
@@ -46,6 +46,11 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
     private var fieldText = ""
     /// Showing the tab's back/forward list rather than suggestions.
     private var historyMode = false
+    /// All rows of the current tab's back/forward list, before filtering.
+    private var historyRows: [Row] = []
+    private var historyCurrentIndex = 0
+    /// The address field's usual placeholder, restored when leaving history mode.
+    private var savedPlaceholder: String?
 
     static let rowHeight: CGFloat = 38
     static let maxRows = 9
@@ -112,6 +117,7 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     var isVisible: Bool { showing }
+    var inHistoryMode: Bool { historyMode }
     var contentView: NSView? { panel.contentView }
     var debugRows: [String] {
         guard showing else { return [] }
@@ -121,7 +127,10 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// What ↩ and ⌘↩ do with the highlighted row (see perform).
     private func updateHint() {
-        guard rows.indices.contains(highlighted) else { return }
+        guard rows.indices.contains(highlighted) else {
+            hint.stringValue = historyMode ? "No matching pages in tab history" : ""
+            return
+        }
         let enter: String
         switch rows[highlighted].kind {
         case .tab: enter = "Switch to this tab"
@@ -154,13 +163,19 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// The field just got focus, its text all selected.
     func began() {
+        // AppKit fires controlTextDidBeginEditing lazily on the first keystroke,
+        // after showHistory has already entered historyMode.
+        guard !historyMode else { return }
         typed = ""
-        historyMode = false
         hide()
     }
 
     /// The field's text changed by typing.
     func textChanged() {
+        if historyMode {
+            filterHistory(field.stringValue)
+            return
+        }
         let text = field.stringValue
         let editor = field.currentEditor()
         let atEnd = editor.map { $0.selectedRange.location == (text as NSString).length && $0.selectedRange.length == 0 } ?? true
@@ -172,7 +187,7 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// The pages ahead (furthest first), the one on screen, and the pages
     /// behind (nearest first), with the one on screen highlighted, so ↓ is
-    /// back and ↑ forward.
+    /// back and ↑ forward. Typing filters them fuzzily.
     func showHistory(_ list: WKBackForwardList) {
         guard let current = list.currentItem else { return }
         func row(_ item: WKBackForwardListItem, _ note: String = "") -> Row {
@@ -180,15 +195,57 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
             return Row(kind: .history(item), title: (item.title ?? "").isEmpty ? address : item.title!,
                        detail: note + address, url: item.url)
         }
-        rows = list.forwardList.reversed().map { row($0) } + [row(current, "This page · ")] + list.backList.reversed().map { row($0) }
-        highlighted = list.forwardList.count
+        if savedPlaceholder == nil { savedPlaceholder = field.placeholderString }
+        field.placeholderString = "Filter tab history"
+        if let editor = field.currentEditor() {
+            editor.string = ""
+        } else {
+            field.stringValue = ""
+        }
+        historyRows = list.forwardList.reversed().map { row($0) } + [row(current, "This page · ")] + list.backList.reversed().map { row($0) }
+        historyCurrentIndex = list.forwardList.count
+        rows = historyRows
+        highlighted = historyCurrentIndex
         historyMode = true
-        fieldText = field.stringValue
-        typed = fieldText
+        fieldText = ""
+        typed = ""
         table.reloadData()
         updateHint()
         show()
         table.scrollRowToVisible(highlighted)
+    }
+
+    private func filterHistory(_ query: String) {
+        let words = HistoryIndex.words(query)
+        if words.isEmpty {
+            rows = historyRows
+            highlighted = historyCurrentIndex
+        } else {
+            var scratch: [Int32] = []
+            var scored: [(Row, Int32)] = []
+            for row in historyRows {
+                let title = Array(row.title.lowercased().utf8)
+                let url = Array((row.url.map { Self.display($0.absoluteString) } ?? row.detail).lowercased().utf8)
+                var total: Int32 = 0
+                var matched = true
+                for word in words {
+                    let t = Fuzzy.score(word, in: title, rows: &scratch)
+                    let u = Fuzzy.score(word, in: url, rows: &scratch)
+                    guard let best = [t, u].compactMap({ $0 }).max() else {
+                        matched = false
+                        break
+                    }
+                    total += best
+                }
+                if matched { scored.append((row, total)) }
+            }
+            rows = scored.sorted { $0.1 > $1.1 }.map(\.0)
+            highlighted = 0
+        }
+        table.reloadData()
+        updateHint()
+        show()
+        if !rows.isEmpty { table.scrollRowToVisible(highlighted) }
     }
 
     private func update(complete: Bool) {
@@ -299,17 +356,35 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// From the field's delegate; true if handled.
     func handle(_ selector: Selector, newTab: Bool? = nil) -> Bool {
-        guard showing, !rows.isEmpty else { return false }
+        guard showing else { return false }
+        if rows.isEmpty {
+            guard historyMode else { return false }
+            switch selector {
+            case #selector(NSResponder.moveDown(_:)),
+                 #selector(NSResponder.moveUp(_:)),
+                 #selector(NSResponder.insertNewline(_:)),
+                 #selector(NSResponder.insertTab(_:)):
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                hide()
+                return false
+            default:
+                return false
+            }
+        }
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
-            highlight(min(highlighted + 1, rows.count - 1), updateField: true)
+            highlight(min(highlighted + 1, rows.count - 1), updateField: !historyMode)
         case #selector(NSResponder.moveUp(_:)):
-            highlight(max(highlighted - 1, 0), updateField: true)
+            highlight(max(highlighted - 1, 0), updateField: !historyMode)
         case #selector(NSResponder.insertNewline(_:)):
             perform(newTab: newTab ?? NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
         case #selector(NSResponder.insertTab(_:)):
             // The chosen address into the field, cursor at the end.
             let text = rows[highlighted].url.map { Self.display($0.absoluteString) } ?? field.stringValue
+            restorePlaceholder()
+            historyMode = false
+            historyRows = []
             field.stringValue = text
             field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
             typed = text
@@ -364,9 +439,19 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
 
     // MARK: Window
 
+    private func restorePlaceholder() {
+        if let savedPlaceholder {
+            field.placeholderString = savedPlaceholder
+            self.savedPlaceholder = nil
+        }
+    }
+
     /// Hidden by fading out rather than ordering out: putting a window on
     /// screen costs several milliseconds, a change of alpha almost nothing.
     func hide() {
+        historyMode = false
+        historyRows = []
+        restorePlaceholder()
         guard showing else { return }
         showing = false
         panel.alphaValue = 0

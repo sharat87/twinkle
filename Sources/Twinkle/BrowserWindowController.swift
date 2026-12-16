@@ -1356,8 +1356,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     @objc func focusAddress(_ sender: Any?) {
         suggestions.prepare()
-        if addressField.currentEditor() == nil {
-            addressField.stringValue = current?.url?.absoluteString ?? ""
+        if addressField.currentEditor() == nil || suggestions.inHistoryMode {
+            suggestions.hide()
+            let url = current?.url?.absoluteString ?? ""
+            if let editor = addressField.currentEditor() {
+                editor.string = url
+            } else {
+                addressField.stringValue = url
+            }
         }
         window?.makeFirstResponder(addressField)
         addressField.currentEditor()?.selectAll(nil)
@@ -1387,7 +1393,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     /// The tab's back/forward list, under the address field.
     @objc func showTabHistory(_ sender: Any?) {
         guard let list = current?.webView?.backForwardList else { return }
-        focusAddress(nil)
+        suggestions.prepare()
+        if addressField.currentEditor() == nil {
+            addressField.stringValue = ""
+        }
+        window?.makeFirstResponder(addressField)
         suggestions.showHistory(list)
     }
 
