@@ -218,6 +218,19 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The `http:` address the warning page offers to load, when the page
     /// on screen is that warning.
     private var insecureURL: URL?
+    /// A host + port in a container whose invalid TLS certificate you chose to
+    /// proceed past from the error page, kept until the next launch.
+    private struct CertHost: Hashable {
+        let container: UUID
+        let host: String
+        let port: Int
+    }
+    /// Hosts whose invalid TLS certificate was accepted since launch, mapped to
+    /// the error message so the address bar keeps showing the TLS warning icon.
+    private static var allowedInvalidCerts: [CertHost: String] = [:]
+    /// The `https:` address the error page offers to proceed to anyway, when
+    /// the page on screen is an invalid-certificate error.
+    private var certErrorURL: URL?
 
     private(set) var webView: WKWebView?
     /// Where the tab will go once its web view exists.
@@ -742,6 +755,18 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             return
         }
+        if scheme == ErrorPage.proceedInsecureScheme {
+            decisionHandler(.cancel)
+            // Only from the error page's own button, not from a page.
+            if showingErrorPage, let insecure = certErrorURL, let key = certHost(for: insecure),
+               action.navigationType == .formSubmitted,
+               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
+                Self.allowedInvalidCerts[key] = tlsErrorMessage ?? "TLS certificate error"
+                touched = false
+                webView.load(URLRequest(url: insecure))
+            }
+            return
+        }
         if !Self.webSchemes.contains(scheme) {
             if action.navigationType == .linkActivated
                 || action.targetFrame?.isMainFrame != false || action.sourceFrame.isMainFrame {
@@ -909,6 +934,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         errorPageLoading = true
         blockedURL = nil
         insecureURL = http
+        certErrorURL = nil
         let page = ErrorPage.noHTTPS(http: http, reason: reason)
         errorPageText = page.text
         webView.loadHTMLString(page.html, baseURL: tried)
@@ -980,6 +1006,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         if !showingErrorPage {
             blockedURL = nil
             insecureURL = nil
+            certErrorURL = nil
         }
         blockedPopupURL = nil
         dialogs.filter(\.isPopupPrompt).forEach { $0.dismiss() }
@@ -998,7 +1025,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // a page without a <title> shows its host, not that.
         savedTitle = ""
         if !showingErrorPage {
-            clearTLSError()
+            if let url = webView.url, let key = certHost(for: url), let reason = Self.allowedInvalidCerts[key] {
+                hasTLSError = true
+                tlsErrorMessage = reason
+            } else {
+                clearTLSError()
+            }
             if let url = webView.url {
                 AppState.shared.recordVisit(url, title: webView.title ?? "", container: containerID)
             }
@@ -1042,21 +1074,24 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.reload()
     }
 
-    private static let tlsErrorCodes: Set<Int> = [
-        NSURLErrorSecureConnectionFailed,
+    private static let serverCertErrorCodes: Set<Int> = [
         NSURLErrorServerCertificateHasBadDate,
         NSURLErrorServerCertificateUntrusted,
         NSURLErrorServerCertificateHasUnknownRoot,
         NSURLErrorServerCertificateNotYetValid,
-        NSURLErrorClientCertificateRejected,
-        NSURLErrorClientCertificateRequired,
     ]
 
-    private static func isTLSError(_ error: NSError) -> Bool {
+    private static let tlsErrorCodes: Set<Int> = serverCertErrorCodes.union([
+        NSURLErrorSecureConnectionFailed,
+        NSURLErrorClientCertificateRejected,
+        NSURLErrorClientCertificateRequired,
+    ])
+
+    private static func isServerCertError(_ error: NSError) -> Bool {
         var current: NSError? = error
         var depth = 0
         while let e = current, depth < 5 {
-            if e.domain == NSURLErrorDomain && tlsErrorCodes.contains(e.code) {
+            if e.domain == NSURLErrorDomain && serverCertErrorCodes.contains(e.code) {
                 return true
             }
             if e.userInfo[NSURLErrorFailingURLPeerTrustErrorKey] != nil {
@@ -1066,6 +1101,28 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             depth += 1
         }
         return false
+    }
+
+    private static func isTLSError(_ error: NSError) -> Bool {
+        if isServerCertError(error) { return true }
+        var current: NSError? = error
+        var depth = 0
+        while let e = current, depth < 5 {
+            if e.domain == NSURLErrorDomain && tlsErrorCodes.contains(e.code) {
+                return true
+            }
+            current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return false
+    }
+
+    private func certHost(for url: URL) -> CertHost? {
+        guard url.scheme?.lowercased() == "https", let rawHost = url.host()?.lowercased(), !rawHost.isEmpty else {
+            return nil
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return CertHost(container: containerID, host: host, port: url.port ?? 443)
     }
 
     private func showError(_ error: Error, in webView: WKWebView) {
@@ -1079,17 +1136,30 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             host?.tabDidChange(self)
         }
         let failing = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url
+        let allowProceed = Self.isServerCertError(e) && failing.flatMap { certHost(for: $0) } != nil
         errorPageLoading = true
         blockedURL = ErrorPage.isBlocked(e) ? failing : nil
         insecureURL = nil
-        let page = ErrorPage.failed(error: e, url: failing)
+        certErrorURL = allowProceed ? failing : nil
+        let page = ErrorPage.failed(error: e, url: failing, allowProceed: allowProceed)
         errorPageText = page.text
         webView.loadHTMLString(page.html, baseURL: failing)
     }
 
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        let method = challenge.protectionSpace.authenticationMethod
+        let space = challenge.protectionSpace
+        let method = space.authenticationMethod
+        if method == NSURLAuthenticationMethodServerTrust {
+            let host = space.host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            let key = CertHost(container: containerID, host: host, port: space.port)
+            if Self.allowedInvalidCerts[key] != nil, let trust = space.serverTrust {
+                completionHandler(.useCredential, URLCredential(trust: trust))
+            } else {
+                completionHandler(.performDefaultHandling, nil)
+            }
+            return
+        }
         guard [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM].contains(method) else {
             completionHandler(.performDefaultHandling, nil)
             return
@@ -1527,6 +1597,8 @@ struct ErrorPage {
     static let openAnywayScheme = "twinkle-open-once"
     /// Where the HTTPS warning's Load over HTTP button goes.
     static let loadHTTPScheme = "twinkle-load-http"
+    /// Where the invalid-certificate error page's Proceed anyway button goes.
+    static let proceedInsecureScheme = "twinkle-proceed-insecure"
     /// Where every error page's Copy button goes. Not the page's own script:
     /// WebKit has no navigator.clipboard on `http:` pages.
     static let copyScheme = "twinkle-copy-error"
@@ -1535,13 +1607,20 @@ struct ErrorPage {
         error.domain == "WebKitErrorDomain" && error.code == 104
     }
 
-    static func failed(error: NSError, url: URL?) -> ErrorPage {
+    static func failed(error: NSError, url: URL?, allowProceed: Bool = false) -> ErrorPage {
         let blocked = isBlocked(error)
         let heading = blocked ? "Blocked by the ad blocker" : "Can't open this page"
         let detail = blocked
             ? "This address is on one of your filter lists. Tools › Turn Off Ad Blocking for This Site always lets it through."
             : error.localizedDescription
-        let button = blocked && url != nil ? "<form action=\"\(openAnywayScheme):\"><button>Open Once</button></form>" : ""
+        let button: String
+        if blocked, url != nil {
+            button = "<form action=\"\(openAnywayScheme):\"><button>Open Once</button></form>"
+        } else if allowProceed, url != nil {
+            button = "<form action=\"\(proceedInsecureScheme):\"><button>Proceed anyway</button></form>"
+        } else {
+            button = ""
+        }
         return page(heading: heading, detail: detail, url: url, button: button)
     }
 
