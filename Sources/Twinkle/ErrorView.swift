@@ -31,7 +31,8 @@ final class ErrorView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
-        dirtyRect.fill()
+        // AppKit's dirty rect can extend above the page into the address bar.
+        dirtyRect.intersection(bounds).fill()
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
