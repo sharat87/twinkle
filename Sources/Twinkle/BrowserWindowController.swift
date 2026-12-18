@@ -463,7 +463,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     func select(_ index: Int) {
         guard tabs.indices.contains(index) else { return }
         let tab = tabs[index]
-        let changed = index != selected || pageArea.subviews.first !== tab.webView
+        let changed = index != selected || pageArea.subviews.first !== tab.displayView
         if changed { current?.markActive() }
         if switcher == nil {
             selectionCount += 1
@@ -473,12 +473,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         if changed {
             showLink(nil)
             clearFindMarkers()
-            pageArea.subviews.forEach { $0.removeFromSuperview() }
-            if let webView = tab.viewForDisplay() {
-                webView.frame = pageArea.bounds
-                webView.autoresizingMask = [.width, .height]
-                pageArea.addSubview(webView)
-            }
+            _ = tab.viewForDisplay()
+            display(tab)
             tabs.forEach { $0.holdCapture() }
         }
         syncTableSelection()
@@ -489,6 +485,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         } else {
             focusPage()
         }
+    }
+
+    private func display(_ tab: Tab) {
+        pageArea.subviews.forEach { $0.removeFromSuperview() }
+        guard let view = tab.displayView else { return }
+        view.frame = pageArea.bounds
+        view.autoresizingMask = [.width, .height]
+        pageArea.addSubview(view)
     }
 
     private func focusPage() {
@@ -646,6 +650,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
         refreshContainerIndicators()
         if row == selected {
+            if pageArea.subviews.first !== tab.displayView,
+               tab.errorView != nil || pageArea.subviews.first is ErrorView {
+                showLink(nil)
+                display(tab)
+                if addressField.currentEditor() == nil { focusPage() }
+            }
             if !findMarkersQuery.isEmpty && tab.navigationID != findMarkersNavID {
                 clearFindMarkers()
             }
@@ -801,7 +811,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private func detachTab(with id: UUID) -> Tab? {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return nil }
         let tab = tabs.remove(at: index)
-        tab.webView?.removeFromSuperview()
+        tab.displayView?.removeFromSuperview()
         if tabs.isEmpty {
             selected = -1
             openTab(url: nil, container: tab.containerID)
@@ -908,7 +918,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
 
     @objc private func reloadRow(_ sender: NSMenuItem) {
         guard tabs.indices.contains(sender.tag) else { return }
-        tabs[sender.tag].webView?.reload()
+        tabs[sender.tag].reload()
     }
 
     @objc private func duplicateRow(_ sender: NSMenuItem) {
@@ -1009,9 +1019,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             updateChrome()
         }
         s.goTo = { [unowned self] item, newTab in
-            guard let tab = current, let webView = tab.webView else { return }
+            guard let tab = current, let list = tab.backForwardList else { return }
             if newTab {
-                let list = webView.backForwardList
                 let all = list.backList + (list.currentItem.map { [$0] } ?? []) + list.forwardList
                 let index = all.firstIndex(of: item)
                 let new = openTab(url: item.url, container: tab.containerID, at: selected + 1,
@@ -1025,7 +1034,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                 }
             } else {
                 addressField.stringValue = item.url.absoluteString
-                webView.go(to: item)
+                tab.go(to: item)
                 window?.makeFirstResponder(tab.pageResponder)
             }
             updateChrome()
@@ -1370,12 +1379,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     @objc func reloadPage(_ sender: Any?) {
-        guard let tab = current else { return }
-        if tab.webView == nil, let url = tab.url { tab.load(url) } else { tab.webView?.reload() }
+        current?.reload()
     }
 
     @objc func reloadFromOrigin(_ sender: Any?) {
-        current?.webView?.reloadFromOrigin()
+        current?.reload(fromOrigin: true)
     }
 
     @objc func stopLoading(_ sender: Any?) {
@@ -1383,32 +1391,31 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     }
 
     @objc func goBack(_ sender: Any?) {
-        current?.webView?.goBack()
+        current?.goBack()
     }
 
     @objc func goForward(_ sender: Any?) {
-        current?.webView?.goForward()
+        current?.goForward()
     }
 
     /// The tab's back/forward list, under the address field.
     @objc func showTabHistory(_ sender: Any?) {
-        guard let list = current?.webView?.backForwardList else { return }
+        guard let list = current?.backForwardList else { return }
         suggestions.prepare()
         if addressField.currentEditor() == nil {
             addressField.stringValue = ""
         }
         window?.makeFirstResponder(addressField)
-        suggestions.showHistory(list)
+        suggestions.showHistory(list, showingError: current?.errorView != nil)
     }
 
     /// Jumps the current tab to an entry in its back/forward list.
     func goToHistoryItem(_ item: WKBackForwardListItem) {
-        guard let tab = current, let webView = tab.webView else { return }
-        let list = webView.backForwardList
+        guard let tab = current, let list = tab.backForwardList else { return }
         guard list.backList.contains(item) || list.forwardList.contains(item) || list.currentItem === item else { return }
-        if list.currentItem !== item {
+        if list.currentItem !== item || tab.errorView != nil {
             addressField.stringValue = item.url.absoluteString
-            webView.go(to: item)
+            tab.go(to: item)
         }
         window?.makeFirstResponder(tab.pageResponder)
         updateChrome()
@@ -1580,8 +1587,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         current?.letThroughHost = nil
         if let webView = current?.webView {
             Blocker.shared.tune(webView.configuration.userContentController, host: host)
-            webView.reload()
         }
+        current?.reload()
     }
 
     @objc func openBlockedPopup(_ sender: Any?) {
@@ -1646,7 +1653,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                     let place = container.map { " in \($0)" } ?? ""
                     Status.show(matching.isEmpty ? "Nothing stored for \(host)\(place)."
                                                  : "Cleared cookies and data for \(names)\(place).")
-                    tab?.webView?.reload()
+                    tab?.reload()
                 }
             }
         }
@@ -1693,12 +1700,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let webView = current?.webView
         switch item.action {
-        case #selector(goBack(_:)): return webView?.canGoBack ?? false
-        case #selector(goForward(_:)): return webView?.canGoForward ?? false
-        case #selector(showTabHistory(_:)): return (webView?.canGoBack ?? false) || (webView?.canGoForward ?? false)
+        case #selector(goBack(_:)): return current?.canGoBack ?? false
+        case #selector(goForward(_:)): return current?.canGoForward ?? false
+        case #selector(showTabHistory(_:)): return (current?.canGoBack ?? false) || (current?.canGoForward ?? false)
+        case #selector(reloadFromOrigin(_:)): return current?.url != nil
         case #selector(stopLoading(_:)): return webView?.isLoading ?? false
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(actualSize(_:)),
-             #selector(reloadFromOrigin(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(showFind(_:)),
+             #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(showFind(_:)),
              #selector(followLink(_:)), #selector(focusFirstField(_:)):
             return webView != nil
         case #selector(copyAddress(_:)), #selector(copyMarkdownLink(_:)), #selector(sharePage(_:)), #selector(showQRCode(_:)):

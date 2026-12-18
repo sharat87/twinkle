@@ -188,7 +188,7 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
     /// The pages ahead (furthest first), the one on screen, and the pages
     /// behind (nearest first), with the one on screen highlighted, so ↓ is
     /// back and ↑ forward. Typing filters them fuzzily.
-    func showHistory(_ list: WKBackForwardList) {
+    func showHistory(_ list: WKBackForwardList, showingError: Bool) {
         guard let current = list.currentItem else { return }
         func row(_ item: WKBackForwardListItem, _ note: String = "") -> Row {
             let address = Self.display(item.url.absoluteString)
@@ -202,7 +202,7 @@ final class AddressSuggestions: NSObject, NSTableViewDataSource, NSTableViewDele
         } else {
             field.stringValue = ""
         }
-        historyRows = list.forwardList.reversed().map { row($0) } + [row(current, "This page · ")] + list.backList.reversed().map { row($0) }
+        historyRows = list.forwardList.reversed().map { row($0) } + [row(current, showingError ? "" : "This page · ")] + list.backList.reversed().map { row($0) }
         historyCurrentIndex = list.forwardList.count
         rows = historyRows
         highlighted = historyCurrentIndex

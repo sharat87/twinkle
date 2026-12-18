@@ -185,14 +185,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     let id: UUID
     let containerID: UUID
     weak var host: TabHost?
-    /// The page on screen is Twinkle's error page, not the address's.
-    private var showingErrorPage = false
-    /// What the error page's Copy button copies.
-    private var errorPageText = ""
-    /// The next commit is the error page being shown.
-    private var errorPageLoading = false
-    /// The address the error page says the ad blocker blocked.
-    private var blockedURL: URL?
+    private(set) var errorView: ErrorView?
+    private var showingErrorPage: Bool { errorView != nil }
+    private var forwardFailure: URL?
+    private var returningToPage: WKNavigation?
+    private var previousPage: WKBackForwardListItem?
     /// The last automatic pop-up this page tried to open while blocked.
     private(set) var blockedPopupURL: URL?
     /// A host you opened from that page anyway: not ad-blocked in this tab
@@ -215,9 +212,6 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Hosts you chose to load over HTTP from the warning page since
     /// launch, so they load over HTTP without trying HTTPS again.
     private static var httpOnlyHosts: Set<String> = []
-    /// The `http:` address the warning page offers to load, when the page
-    /// on screen is that warning.
-    private var insecureURL: URL?
     /// A host + port in a container whose invalid TLS certificate you chose to
     /// proceed past from the error page, kept until the next launch.
     private struct CertHost: Hashable {
@@ -228,16 +222,16 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Hosts whose invalid TLS certificate was accepted since launch, mapped to
     /// the error message so the address bar keeps showing the TLS warning icon.
     private static var allowedInvalidCerts: [CertHost: String] = [:]
-    /// The `https:` address the error page offers to proceed to anyway, when
-    /// the page on screen is an invalid-certificate error.
-    private var certErrorURL: URL?
-
-    private(set) var webView: WKWebView?
+    // Keep the previous document for Back, but never expose it as the
+    // current page to scripts, snapshots or menu commands during an error.
+    private var browser: WKWebView?
+    var webView: WKWebView? { showingErrorPage ? nil : browser }
+    var displayView: NSView? { (errorView as NSView?) ?? browser }
+    var backForwardList: WKBackForwardList? { browser?.backForwardList }
     /// Where the tab will go once its web view exists.
     private var pendingURL: URL?
     private var requestedFileURL: URL?
     private var folderAccess: FolderAccess?
-    private var failedFile: URL?
     private var savedTitle: String
     private var observations: [NSKeyValueObservation] = []
     private var audioObservation: KeyObserver?
@@ -324,22 +318,23 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         self.host = host
         self.isPopup = true
         super.init()
-        webView = makeWebView(configuration: popupConfiguration)
+        browser = makeWebView(configuration: popupConfiguration)
         observeAppearance()
     }
 
     // MARK: State
 
-    var url: URL? { webView?.url ?? pendingURL }
+    var url: URL? { errorView?.url ?? webView?.url ?? pendingURL }
 
     var title: String {
+        if let errorView { return errorView.heading }
         if let t = webView?.title, !t.isEmpty { return t }
         if !savedTitle.isEmpty { return savedTitle }
         return url?.host(percentEncoded: false) ?? "New Tab"
     }
 
     /// The page's own title, without fallbacks.
-    var pageTitle: String { webView?.title ?? savedTitle }
+    var pageTitle: String { errorView?.heading ?? webView?.title ?? savedTitle }
 
     var isLoading: Bool { webView?.isLoading ?? false }
     /// Made, with its address still waiting for the filter lists before it
@@ -347,7 +342,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     var isStarting: Bool { webView != nil && pendingURL != nil }
     var progress: Double { webView?.estimatedProgress ?? 0 }
     var isBlank: Bool { url == nil }
-    var isUnloaded: Bool { webView == nil && !isBlank }
+    var isUnloaded: Bool { browser == nil && !isBlank }
     var isHTTPS: Bool { !asksContainer && !showingErrorPage && url?.scheme?.lowercased() == "https" }
     /// The page came over plain HTTP, from somewhere other than this Mac.
     var isNotSecure: Bool { !asksContainer && !showingErrorPage && url.map(Address.isNotSecure) == true }
@@ -370,20 +365,21 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// The web view to show, made and loaded now if it wasn't yet.
     func viewForDisplay() -> WKWebView? {
+        guard !showingErrorPage else { return nil }
         lastActive = Date()
         if webView == nil, asksContainer {
             unloadedState = nil
-            webView = makeWebView(configuration: nil)
+            browser = makeWebView(configuration: nil)
             askContainer()
         } else if webView == nil, let state = unloadedState {
             unloadedState = nil
             let webView = makeWebView(configuration: nil)
-            self.webView = webView
+            self.browser = webView
             if let file = pendingURL, file.isFileURL { restoreFolderAccess(for: file) }
             webView.interactionState = state
             if webView.url == nil { loadPending() } else { pendingURL = nil }
         } else if webView == nil, pendingURL != nil {
-            webView = makeWebView(configuration: nil)
+            browser = makeWebView(configuration: nil)
             loadPending()
         }
         return webView
@@ -480,7 +476,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func load(_ url: URL) {
-        failedFile = nil
+        dismissError()
+        forwardFailure = nil
         requestedFileURL = url.isFileURL ? url : nil
         lastNavigationEvent = Date()
         clearTLSError()
@@ -492,7 +489,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         if webView == nil {
             pendingURL = url
-            webView = makeWebView(configuration: nil)
+            browser = makeWebView(configuration: nil)
             loadPending()
         } else {
             if url.isFileURL { loadFile(url) }
@@ -536,8 +533,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         folderAccess = FolderAccess.restore(for: file, in: AppState.shared.files)
     }
 
-    private func chooseFolder(for file: URL, in webView: WKWebView) {
-        guard let window = webView.window, window.attachedSheet == nil else { return }
+    private func chooseFolder(for file: URL, in view: ErrorView) {
+        guard let window = view.window, window.attachedSheet == nil else { return }
         let directory = file.deletingLastPathComponent().standardizedFileURL
         let pageID = navigationID
         let panel = NSOpenPanel()
@@ -546,10 +543,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         panel.directoryURL = directory
         panel.prompt = "Grant Access"
         panel.message = "Choose \(directory.path) to open \(file.lastPathComponent). Twinkle will remember read access to this folder and its contents."
-        panel.beginSheetModal(for: window) { [weak self, weak webView] response in
-            guard response == .OK, let selected = panel.url, let self, let webView,
-                  self.webView === webView, self.navigationID == pageID,
-                  self.failedFile == file, self.canGrantFolderAccess else { return }
+        panel.beginSheetModal(for: window) { [weak self, weak view] response in
+            guard response == .OK, let selected = panel.url, let self, let view,
+                  self.errorView === view, self.navigationID == pageID, self.canGrantFolderAccess else { return }
             guard selected.standardizedFileURL.path == directory.path else {
                 let alert = NSAlert()
                 alert.messageText = "Choose the folder containing \(file.lastPathComponent)"
@@ -570,7 +566,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func close() {
         folderAccess = nil
-        failedFile = nil
+        errorView?.removeFromSuperview()
+        errorView = nil
+        previousPage = nil
+        forwardFailure = nil
         closing = false
         failScriptCalls("The page closed before the script finished.")
         scriptFrames = []
@@ -591,7 +590,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
         webView?.removeFromSuperview()
-        webView = nil
+        browser = nil
     }
 
     private static func enableDeveloperExtras(_ preferences: WKPreferences) {
@@ -751,6 +750,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func decide(_ action: WKNavigationAction, in webView: WKWebView, preferences: WKWebpagePreferences,
                         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard !showingErrorPage else {
+            decisionHandler(.cancel)
+            return
+        }
         // Recordings are only for tabs of their own, and those show nothing
         // else: a site you go to from one opens in the first container.
         let isRecording = action.request.url?.scheme?.lowercased() == RecordingPages.scheme
@@ -780,66 +783,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         let scheme = url.scheme?.lowercased() ?? ""
         // Folder grants apply to the entire process. A scriptable tab must
         // not borrow another tab's active grant to open a local document.
-        if url.isFileURL, !errorPageLoading, AppState.shared.profile == nil,
+        if url.isFileURL, AppState.shared.profile == nil,
            AppState.shared.allowsAppleScript(containerID) {
             decisionHandler(.cancel)
             if action.targetFrame?.isMainFrame == true {
                 showError(URLError(.noPermissionsToReadFile, userInfo: [NSURLErrorFailingURLErrorKey: url]), in: webView)
-            }
-            return
-        }
-        if scheme == ErrorPage.grantFolderScheme {
-            decisionHandler(.cancel)
-            if showingErrorPage, let file = failedFile, canGrantFolderAccess,
-               action.navigationType == .formSubmitted, Self.isUserInitiated(action),
-               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
-                chooseFolder(for: file, in: webView)
-            }
-            return
-        }
-        if scheme == ErrorPage.openAnywayScheme {
-            decisionHandler(.cancel)
-            // Only from the error page's own button, not from a page.
-            if showingErrorPage, let blocked = blockedURL, action.navigationType == .formSubmitted,
-               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
-                letThroughHost = blocked.host()?.lowercased()
-                // Still the same visit: the click doesn't count as going elsewhere.
-                touched = false
-                webView.load(URLRequest(url: blocked))
-            }
-            return
-        }
-        if scheme == ErrorPage.copyScheme {
-            decisionHandler(.cancel)
-            // Only from the error page's own button, not from a page.
-            if showingErrorPage, action.navigationType == .formSubmitted,
-               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(errorPageText, forType: .string)
-            }
-            return
-        }
-        if scheme == ErrorPage.loadHTTPScheme {
-            decisionHandler(.cancel)
-            // Only from the warning page's own button, not from a page.
-            if showingErrorPage, let http = insecureURL, let host = http.host()?.lowercased(),
-               action.navigationType == .formSubmitted,
-               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
-                Self.httpOnlyHosts.insert(host)
-                touched = false
-                webView.load(URLRequest(url: http))
-            }
-            return
-        }
-        if scheme == ErrorPage.proceedInsecureScheme {
-            decisionHandler(.cancel)
-            // Only from the error page's own button, not from a page.
-            if showingErrorPage, let insecure = certErrorURL, let key = certHost(for: insecure),
-               action.navigationType == .formSubmitted,
-               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
-                Self.allowedInvalidCerts[key] = tlsErrorMessage ?? "TLS certificate error"
-                touched = false
-                webView.load(URLRequest(url: insecure))
             }
             return
         }
@@ -879,11 +827,6 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                 decisionHandler(.cancel)
                 return
             }
-            if action.navigationType == .reload, showingErrorPage, let http = insecureURL,
-               scheme == "https", url.host()?.lowercased() == http.host()?.lowercased() {
-                // Reload on the HTTPS warning: HTTPS again, warning again if it fails.
-                upgrade = (http, url)
-            }
             if let https = httpsFirst(url, action: action) {
                 decisionHandler(.cancel)
                 var request = URLRequest(url: https, timeoutInterval: 10)
@@ -906,9 +849,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
                     return
                 }
             }
-            if !errorPageLoading {
-                clearTLSError()
-            }
+            clearTLSError()
             let host = url.host()?.lowercased()
             Blocker.shared.tune(webView.configuration.userContentController, host: host,
                                 letThrough: host != nil && host == letThroughHost)
@@ -1007,13 +948,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// the `https:` address tried (so Reload tries HTTPS again).
     private func warnNoHTTPS(http: URL, tried: URL, in webView: WKWebView, reason: String) {
         clearTLSError()
-        errorPageLoading = true
-        blockedURL = nil
-        insecureURL = http
-        certErrorURL = nil
-        let page = ErrorPage.noHTTPS(http: http, reason: reason)
-        errorPageText = page.text
-        webView.loadHTMLString(page.html, baseURL: tried)
+        let host = http.host(percentEncoded: false) ?? "This site"
+        presentError(ErrorView(heading: "\(host) doesn't support a secure connection",
+                               detail: "Over HTTP, anyone on the network can see and change this page, and what you send it. \(reason)",
+                               url: tried, recovery: .loadHTTP(http)), in: webView)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
@@ -1075,44 +1013,33 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         scriptFrames.removeAll { $0.registered < lastNavigationEvent }
         failScriptCalls("The page went to \(webView.url?.absoluteString ?? "another address") before the script finished. "
             + "Run it without waiting for the page to change (setTimeout(() => el.click()); return), then wait for the tab.")
-        if !errorPageLoading { upgrade = nil }
-        // The error page commits at the failed address: not a visit.
-        showingErrorPage = errorPageLoading
-        errorPageLoading = false
+        upgrade = nil
+        if returningToPage == nil || navigation !== returningToPage { forwardFailure = nil }
+        returningToPage = nil
         requestedFileURL = nil
-        if !showingErrorPage {
-            failedFile = nil
-            if webView.url?.isFileURL != true { folderAccess = nil }
-            blockedURL = nil
-            insecureURL = nil
-            certErrorURL = nil
-        }
+        if webView.url?.isFileURL != true { folderAccess = nil }
         blockedPopupURL = nil
         dialogs.filter(\.isPopupPrompt).forEach { $0.dismiss() }
         if webView.url?.host()?.lowercased() != letThroughHost { letThroughHost = nil }
-        if showingErrorPage {
-            statusCode = nil
-        } else if let item = webView.backForwardList.currentItem {
+        if let item = webView.backForwardList.currentItem {
             if let status = responseStatus { statusByItem[item] = status }
             statusCode = statusByItem[item]
         } else {
             statusCode = responseStatus
         }
         responseStatus = nil
-        Recorder.shared.committed(self, status: statusCode, problem: showingErrorPage ? errorPageText : nil)
+        Recorder.shared.committed(self, status: statusCode, problem: nil)
         // The title saved for an unloaded or restored tab was the old page's:
         // a page without a <title> shows its host, not that.
         savedTitle = ""
-        if !showingErrorPage {
-            if let url = webView.url, let key = certHost(for: url), let reason = Self.allowedInvalidCerts[key] {
-                hasTLSError = true
-                tlsErrorMessage = reason
-            } else {
-                clearTLSError()
-            }
-            if let url = webView.url {
-                AppState.shared.recordVisit(url, title: webView.title ?? "", container: containerID)
-            }
+        if let url = webView.url, let key = certHost(for: url), let reason = Self.allowedInvalidCerts[key] {
+            hasTLSError = true
+            tlsErrorMessage = reason
+        } else {
+            clearTLSError()
+        }
+        if let url = webView.url {
+            AppState.shared.recordVisit(url, title: webView.title ?? "", container: containerID)
         }
         // Each site's remembered zoom, applied as its page arrives.
         let zoom = AppState.shared.zoom(forHost: webView.url?.host())
@@ -1145,6 +1072,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if showingErrorPage { return }
         if closing {
             host?.tabWantsClose(self)
             return
@@ -1216,19 +1144,126 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let failing = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? requestedFileURL ?? webView.url
         let allowProceed = Self.isServerCertError(e) && failing.flatMap { certHost(for: $0) } != nil
-        errorPageLoading = true
-        blockedURL = ErrorPage.isBlocked(e) ? failing : nil
-        insecureURL = nil
-        certErrorURL = allowProceed ? failing : nil
-        failedFile = failing?.isFileURL == true ? failing : nil
-        let page = if let failedFile {
-            ErrorPage.fileUnavailable(url: failedFile, canGrant: canGrantFolderAccess,
+        let page = if let failing, failing.isFileURL {
+            ErrorView.fileUnavailable(url: failing, canGrant: canGrantFolderAccess,
                                       scriptable: AppState.shared.profile == nil && AppState.shared.allowsAppleScript(containerID))
         } else {
-            ErrorPage.failed(error: e, url: failing, allowProceed: allowProceed)
+            ErrorView.failed(error: e, url: failing, allowProceed: allowProceed)
         }
-        errorPageText = page.text
-        webView.loadHTMLString(page.html, baseURL: failing)
+        presentError(page, in: webView)
+    }
+
+    private func presentError(_ view: ErrorView, in webView: WKWebView) {
+        guard webView === browser, !showingErrorPage else { return }
+        navigationID += 1
+        requestedFileURL = nil
+        upgrade = nil
+        statusCode = nil
+        responseStatus = nil
+        blockedPopupURL = nil
+        scriptFrames.removeAll()
+        failScriptCalls(view.text)
+        previousPage = webView.backForwardList.currentItem
+        if previousPage?.url == view.url { previousPage = nil }
+        forwardFailure = nil
+        errorView = view
+        // The previous document can return with Back. While hidden it must
+        // not present dialogs or keep playing or capturing media.
+        webView.uiDelegate = nil
+        webView.setAllMediaPlaybackSuspended(true)
+        if webView.cameraCaptureState != .none { webView.setCameraCaptureState(.none) }
+        if webView.microphoneCaptureState != .none { webView.setMicrophoneCaptureState(.none) }
+        heldCapture.removeAll()
+        dialogs.forEach { $0.dismiss() }
+        view.onRecover = { [weak self, weak view] in
+            guard let self, let view, self.errorView === view, let url = view.url,
+                  let recovery = view.recovery else { return }
+            var target = url
+            switch recovery {
+            case .grantFolder:
+                if self.canGrantFolderAccess { self.chooseFolder(for: url, in: view) }
+                return
+            case .openOnce:
+                self.letThroughHost = url.host()?.lowercased()
+            case .proceed:
+                guard let key = self.certHost(for: url) else { return }
+                Self.allowedInvalidCerts[key] = self.tlsErrorMessage ?? "TLS certificate error"
+            case .loadHTTP(let http):
+                guard let host = http.host()?.lowercased() else { return }
+                Self.httpOnlyHosts.insert(host)
+                target = http
+            }
+            self.touched = false
+            self.dismissError()
+            self.webView?.load(URLRequest(url: target))
+        }
+        Recorder.shared.committed(self, status: nil, problem: view.text)
+        host?.tabDidChange(self)
+    }
+
+    private func dismissError() {
+        guard showingErrorPage else { return }
+        errorView = nil
+        previousPage = nil
+        browser?.uiDelegate = self
+        browser?.setAllMediaPlaybackSuspended(false)
+        clearTLSError()
+        if let item = browser?.backForwardList.currentItem {
+            statusCode = statusByItem[item]
+            if let key = certHost(for: item.url), let reason = Self.allowedInvalidCerts[key] {
+                hasTLSError = true
+                tlsErrorMessage = reason
+            }
+        }
+        host?.tabDidChange(self)
+    }
+
+    func reload(fromOrigin: Bool = false) {
+        if let errorView, let url = errorView.url {
+            if case .loadHTTP(let http) = errorView.recovery { upgrade = (http, url) }
+            load(url)
+        } else if browser == nil, let url {
+            load(url)
+        } else if fromOrigin {
+            webView?.reloadFromOrigin()
+        } else {
+            webView?.reload()
+        }
+    }
+
+    var canGoBack: Bool { previousPage != nil || browser?.canGoBack == true }
+    var canGoForward: Bool { forwardFailure != nil || browser?.canGoForward == true }
+
+    func goBack() {
+        if let previousPage {
+            forwardFailure = errorView?.url
+            dismissError()
+            // After a denied file load WebKit can keep reporting the failed
+            // URL even though its current history item is the old page.
+            if let browser, browser.url != previousPage.url || browser.isLoading {
+                returningToPage = browser.go(to: previousPage)
+            }
+        } else {
+            dismissError()
+            webView?.goBack()
+        }
+    }
+
+    func goForward() {
+        if let forwardFailure { load(forwardFailure) }
+        else {
+            dismissError()
+            webView?.goForward()
+        }
+    }
+
+    func go(to item: WKBackForwardListItem) {
+        if previousPage === item {
+            goBack()
+            return
+        }
+        dismissError()
+        webView?.go(to: item)
     }
 
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
@@ -1470,6 +1505,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// What should have the keyboard when this tab is in front.
     var pageResponder: NSView? {
+        if let errorView { return errorView }
         guard let dialog = dialogs.first else { return webView }
         return dialog.focus ?? dialog
     }
@@ -1671,93 +1707,6 @@ enum UserAgent {
         let version = info?["CFBundleShortVersionString"] as? String ?? "18.0"
         return "Version/\(version) Safari/605.1.15"
     }()
-}
-
-struct ErrorPage {
-    let html: String
-    /// The same message as plain text, for the Copy button.
-    let text: String
-
-    /// Where the blocked page's Open Once button goes; the tab acts on it.
-    static let openAnywayScheme = "twinkle-open-once"
-    /// Where the HTTPS warning's Load over HTTP button goes.
-    static let loadHTTPScheme = "twinkle-load-http"
-    /// Where the invalid-certificate error page's Proceed anyway button goes.
-    static let proceedInsecureScheme = "twinkle-proceed-insecure"
-    /// Where every error page's Copy button goes. Not the page's own script:
-    /// WebKit has no navigator.clipboard on `http:` pages.
-    static let copyScheme = "twinkle-copy-error"
-    static let grantFolderScheme = "twinkle-grant-folder"
-
-    static func isBlocked(_ error: NSError) -> Bool {
-        error.domain == "WebKitErrorDomain" && error.code == 104
-    }
-
-    static func failed(error: NSError, url: URL?, allowProceed: Bool = false) -> ErrorPage {
-        let blocked = isBlocked(error)
-        let heading = blocked ? "Blocked by the ad blocker" : "Can't open this page"
-        let detail = blocked
-            ? "This address is on one of your filter lists. Tools › Turn Off Ad Blocking for This Site always lets it through."
-            : error.localizedDescription
-        let button: String
-        if blocked, url != nil {
-            button = "<form action=\"\(openAnywayScheme):\"><button>Open Once</button></form>"
-        } else if allowProceed, url != nil {
-            button = "<form action=\"\(proceedInsecureScheme):\"><button>Proceed anyway</button></form>"
-        } else {
-            button = ""
-        }
-        return page(heading: heading, detail: detail, url: url, button: button)
-    }
-
-    static func fileUnavailable(url: URL, canGrant: Bool, scriptable: Bool) -> ErrorPage {
-        let button = canGrant
-            ? "<form action=\"\(grantFolderScheme):\"><button>Grant explicit access to folder</button></form>"
-            : ""
-        let reason = scriptable
-            ? "Containers open to AppleScript can't open local files."
-            : "Twinkle needs permission to read files outside its sandbox."
-        return page(heading: "Can't open this file",
-                    detail: reason + " Serve this page with a small static server, then open its http://localhost address in Twinkle.",
-                    url: url, button: button)
-    }
-
-    /// An `http:` page whose HTTPS didn't work, as Chrome's HTTPS-First mode
-    /// warns.
-    static func noHTTPS(http: URL, reason: String) -> ErrorPage {
-        let host = http.host(percentEncoded: false) ?? "This site"
-        return page(heading: "\(host) doesn't support a secure connection",
-                    detail: "Over HTTP, anyone on the network can see and change this page, and what you send it. \(reason)",
-                    url: http, button: "<form action=\"\(loadHTTPScheme):\"><button>Load over HTTP</button></form>")
-    }
-
-    private static func page(heading: String, detail: String, url: URL?, button: String) -> ErrorPage {
-        let address = url?.absoluteString ?? ""
-        let copy = "<form action=\"\(copyScheme):\"><button onclick=\"this.textContent = 'Copied'\">Copy</button></form>"
-        let html = """
-        <!doctype html><meta charset="utf-8"><title>\(escape(heading))</title>
-        <style>
-        :root { color-scheme: light dark; }
-        /* Right under the address, about where its text starts, so that a
-           small screenshot gets both. */
-        body { font: 14px -apple-system, system-ui; margin: 0; }
-        main { max-width: 34em; padding: 10px 16px 16px min(172px, 17vw); }
-        h1 { font-size: 20px; font-weight: 600; margin: 0 0 .5em; }
-        p { color: color-mix(in srgb, CanvasText 70%, Canvas); line-height: 1.5; margin: .3em 0; overflow-wrap: anywhere; }
-        form { display: inline-block; margin: 1em .5em 0 0; }
-        button { font: inherit; padding: .3em 1em; }
-        </style>
-        <main><h1>\(escape(heading))</h1><p>\(escape(detail))</p><p>\(escape(address))</p>\(button)\(copy)</main>
-        """
-        return ErrorPage(html: html, text: [heading, detail, address].filter { !$0.isEmpty }.joined(separator: "\n"))
-    }
-
-    static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-    }
 }
 
 extension WKPreferences {

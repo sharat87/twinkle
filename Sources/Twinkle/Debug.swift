@@ -276,7 +276,13 @@ enum Debug {
         try? FileManager.default.removeItem(at: textFile)
         let loaded = controller.tabs.enumerated().filter { $0.element.webView != nil }
         var texts: [String: String] = [:]
+        for (i, tab) in controller.tabs.enumerated() {
+            if let error = tab.errorView { texts[String(i)] = String(error.text.prefix(500)) }
+        }
         var remaining = loaded.count
+        if remaining == 0, let data = try? JSONSerialization.data(withJSONObject: texts) {
+            try? data.write(to: textFile)
+        }
         for (i, tab) in loaded {
             tab.webView?.evaluateJavaScript("document.body ? document.body.innerText.slice(0, 500) : ''") { value, _ in
                 texts[String(i)] = value as? String ?? ""
@@ -291,6 +297,11 @@ enum Debug {
         try? FileManager.default.removeItem(at: page)
         let problem = dir.appendingPathComponent("page-error.txt")
         try? FileManager.default.removeItem(at: problem)
+        if let view = controller.current?.errorView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: page)
+            return
+        }
         guard let webView = controller.current?.webView else { return }
         webView.takeSnapshot(with: nil) { image, error in
             guard let image, let tiff = image.tiffRepresentation,
@@ -318,7 +329,7 @@ extension BrowserWindowController {
             "windowTitle": window?.title ?? "",
             "selected": tabs.firstIndex { $0 === current } ?? -1,
             "switcher": debugSwitcherFrame(),
-            "pageFrame": NSStringFromRect(current?.webView?.frame ?? .zero),
+            "pageFrame": NSStringFromRect(current?.displayView?.frame ?? .zero),
             "addressFieldInWindow": addressFieldVisible,
             "firstResponder": window?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil",
             "tabs": tabs.map { tab -> [String: Any] in

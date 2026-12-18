@@ -209,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func fillTabHistoryMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         guard let tab = activeController?.current,
-              let list = tab.webView?.backForwardList,
+              let list = tab.backForwardList,
               let current = list.currentItem else {
             menu.addItem(withTitle: "No Tab History", action: nil, keyEquivalent: "")
             return
@@ -228,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 return small
             }
             if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
-            if entry === current { item.state = .on }
+            if entry === current, tab.errorView == nil { item.state = .on }
             menu.addItem(item)
         }
     }
