@@ -27,6 +27,20 @@ final class ErrorView: NSView {
     var onRecover: (() -> Void)?
     override var acceptsFirstResponder: Bool { true }
 
+    private let scroll = NSScrollView()
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        // Start near the URL so a small screenshot captures both it and
+        // the error. Keep this margin out of the window's size constraints.
+        let inset = min(172, (bounds.width * 0.17).rounded())
+        scroll.frame = NSRect(x: inset, y: 0, width: bounds.width - inset, height: bounds.height)
+    }
+
     init(heading: String, detail: String, url: URL?, recovery: Recovery? = nil) {
         self.heading = heading
         self.url = url
@@ -35,19 +49,17 @@ final class ErrorView: NSView {
         text = [heading, detail, address].filter { !$0.isEmpty }.joined(separator: "\n")
         super.init(frame: .zero)
 
-        let scroll = NSScrollView()
         scroll.contentView = TopAlignedClip()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.backgroundColor = .textBackgroundColor
-        scroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scroll)
 
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 16, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = stack
         let clip = scroll.contentView
@@ -56,30 +68,37 @@ final class ErrorView: NSView {
         let columnWidth = stack.widthAnchor.constraint(equalTo: clip.widthAnchor)
         columnWidth.priority = .defaultLow
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: clip.topAnchor),
             stack.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualTo: clip.widthAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 560 + padding),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 34 * 14 + padding),
             columnWidth,
         ])
 
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = 21
         for (index, line) in [heading, detail, address].enumerated() where !line.isEmpty {
             let label = NSTextField(wrappingLabelWithString: line)
             label.isSelectable = true
             label.lineBreakMode = .byWordWrapping
-            label.font = index == 0 ? .boldSystemFont(ofSize: 20) : .systemFont(ofSize: 14)
-            label.textColor = index == 0 ? .labelColor : .secondaryLabelColor
+            if index == 0 {
+                label.font = .systemFont(ofSize: 20, weight: .semibold)
+            } else {
+                label.attributedStringValue = NSAttributedString(string: line, attributes: [
+                    .font: NSFont.systemFont(ofSize: 14),
+                    .foregroundColor: NSColor.textColor.withAlphaComponent(0.7),
+                    .paragraphStyle: paragraph,
+                ])
+            }
             label.setContentCompressionResistancePriority(.required, for: .vertical)
             stack.addArrangedSubview(label)
+            if index == 1 { stack.setCustomSpacing(4, after: label) }
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.setContentHuggingPriority(.init(200), for: .horizontal)
             label.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -padding).isActive = true
         }
 
+        if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(14, after: last) }
         let buttons = NSStackView()
         if let recovery {
             buttons.addArrangedSubview(NSButton(title: recovery.title, target: self, action: #selector(recover)))
