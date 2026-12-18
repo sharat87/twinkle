@@ -81,10 +81,16 @@ final class ErrorView: NSView {
         for (index, line) in [heading, detail, address].enumerated() where !line.isEmpty {
             let label = NSTextField(wrappingLabelWithString: line)
             label.isSelectable = true
+            // Match the field editor's background so selection doesn't change text contrast.
+            label.drawsBackground = true
+            label.backgroundColor = .textBackgroundColor
             label.lineBreakMode = .byWordWrapping
             if index == 0 {
                 label.font = .systemFont(ofSize: 20, weight: .semibold)
             } else {
+                // Selection uses AppKit's field editor. Keep the attributed
+                // font and line height there too, or the text reflows on click.
+                label.allowsEditingTextAttributes = true
                 label.attributedStringValue = NSAttributedString(string: line, attributes: [
                     .font: NSFont.systemFont(ofSize: 14),
                     .foregroundColor: NSColor.textColor.withAlphaComponent(0.7),
