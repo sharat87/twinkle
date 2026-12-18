@@ -235,6 +235,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var webView: WKWebView?
     /// Where the tab will go once its web view exists.
     private var pendingURL: URL?
+    private var fileAccessDirectory: URL?
+    private var fileAccessIsScoped = false
+    private var fileAccessPanelOpen = false
     private var savedTitle: String
     private var observations: [NSKeyValueObservation] = []
     private var audioObservation: KeyObserver?
@@ -489,7 +492,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             webView = makeWebView(configuration: nil)
             loadPending()
         } else {
-            webView?.load(URLRequest(url: url))
+            if url.isFileURL { loadFile(url) }
+            else { webView?.load(URLRequest(url: url)) }
         }
     }
 
@@ -506,14 +510,50 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             self.pendingURL = nil
             self.lastNavigationEvent = Date()
             if url.isFileURL {
-                webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+                self.loadFile(url)
             } else {
                 webView.load(URLRequest(url: url))
             }
         }
     }
 
+    private func loadFile(_ url: URL) {
+        guard let webView else { return }
+        let file = url.standardizedFileURL
+        let directory = file.deletingLastPathComponent()
+        if fileAccessDirectory?.standardizedFileURL != directory {
+            if fileAccessIsScoped { fileAccessDirectory?.stopAccessingSecurityScopedResource() }
+            fileAccessDirectory = nil
+            fileAccessIsScoped = false
+        }
+        if fileAccessDirectory == directory || FileManager.default.isReadableFile(atPath: file.path) {
+            webView.loadFileURL(file, allowingReadAccessTo: directory)
+            return
+        }
+        guard !fileAccessPanelOpen else { return }
+        fileAccessPanelOpen = true
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = directory
+        panel.message = "Choose the folder containing \(file.lastPathComponent) to open this local page."
+        panel.begin { [weak self] response in
+            guard let self else { return }
+            self.fileAccessPanelOpen = false
+            guard response == .OK, let selected = panel.url?.standardizedFileURL,
+                  selected == directory else { return }
+            self.fileAccessIsScoped = selected.startAccessingSecurityScopedResource()
+            self.fileAccessDirectory = selected
+            guard self.webView === webView else { return }
+            webView.loadFileURL(file, allowingReadAccessTo: selected)
+        }
+    }
+
     func close() {
+        if fileAccessIsScoped { fileAccessDirectory?.stopAccessingSecurityScopedResource() }
+        fileAccessDirectory = nil
+        fileAccessIsScoped = false
         closing = false
         failScriptCalls("The page closed before the script finished.")
         scriptFrames = []
