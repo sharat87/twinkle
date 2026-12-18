@@ -64,6 +64,7 @@ final class ErrorView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = stack
         let clip = scroll.contentView
+        let bodyFont = NSFont.systemFont(ofSize: 18)
         // Limit the text column without imposing its maximum width on the window.
         let padding = stack.edgeInsets.left + stack.edgeInsets.right
         let columnWidth = stack.widthAnchor.constraint(equalTo: clip.widthAnchor)
@@ -72,12 +73,12 @@ final class ErrorView: NSView {
             stack.topAnchor.constraint(equalTo: clip.topAnchor),
             stack.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualTo: clip.widthAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 34 * 14 + padding),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 34 * bodyFont.pointSize + padding),
             columnWidth,
         ])
 
         let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = 21
+        paragraph.minimumLineHeight = 1.5 * bodyFont.pointSize
         for (index, line) in [heading, detail, address].enumerated() where !line.isEmpty {
             let label = NSTextField(wrappingLabelWithString: line)
             label.isSelectable = true
@@ -86,13 +87,13 @@ final class ErrorView: NSView {
             label.backgroundColor = .textBackgroundColor
             label.lineBreakMode = .byWordWrapping
             if index == 0 {
-                label.font = .systemFont(ofSize: 20, weight: .semibold)
+                label.font = .systemFont(ofSize: 24, weight: .semibold)
             } else {
                 // Selection uses AppKit's field editor. Keep the attributed
                 // font and line height there too, or the text reflows on click.
                 label.allowsEditingTextAttributes = true
                 label.attributedStringValue = NSAttributedString(string: line, attributes: [
-                    .font: NSFont.systemFont(ofSize: 14),
+                    .font: bodyFont,
                     .foregroundColor: NSColor.textColor.withAlphaComponent(0.7),
                     .paragraphStyle: paragraph,
                 ])
@@ -107,10 +108,16 @@ final class ErrorView: NSView {
 
         if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(14, after: last) }
         let buttons = NSStackView()
-        if let recovery {
-            buttons.addArrangedSubview(NSButton(title: recovery.title, target: self, action: #selector(recover)))
+        func addButton(_ title: String, action: Selector) {
+            let button = NSButton(title: title, target: self, action: action)
+            button.controlSize = .large
+            button.font = bodyFont
+            buttons.addArrangedSubview(button)
         }
-        buttons.addArrangedSubview(NSButton(title: "Copy", target: self, action: #selector(copyError(_:))))
+        if let recovery {
+            addButton(recovery.title, action: #selector(recover))
+        }
+        addButton("Copy", action: #selector(copyError(_:)))
         stack.addArrangedSubview(buttons)
     }
 
