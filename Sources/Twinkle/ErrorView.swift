@@ -51,6 +51,10 @@ final class ErrorView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = stack
         let clip = scroll.contentView
+        // Limit the text column without imposing its maximum width on the window.
+        let padding = stack.edgeInsets.left + stack.edgeInsets.right
+        let columnWidth = stack.widthAnchor.constraint(equalTo: clip.widthAnchor)
+        columnWidth.priority = .defaultLow
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: topAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -58,7 +62,9 @@ final class ErrorView: NSView {
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: clip.topAnchor),
             stack.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            stack.widthAnchor.constraint(equalTo: clip.widthAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: clip.widthAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 560 + padding),
+            columnWidth,
         ])
 
         for (index, line) in [heading, detail, address].enumerated() where !line.isEmpty {
@@ -69,10 +75,9 @@ final class ErrorView: NSView {
             label.textColor = index == 0 ? .labelColor : .secondaryLabelColor
             label.setContentCompressionResistancePriority(.required, for: .vertical)
             stack.addArrangedSubview(label)
-            let width = label.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48)
-            width.priority = .defaultHigh
-            width.isActive = true
-            label.widthAnchor.constraint(lessThanOrEqualToConstant: 560).isActive = true
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.setContentHuggingPriority(.init(200), for: .horizontal)
+            label.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -padding).isActive = true
         }
 
         let buttons = NSStackView()
