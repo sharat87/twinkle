@@ -235,9 +235,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var webView: WKWebView?
     /// Where the tab will go once its web view exists.
     private var pendingURL: URL?
-    private var fileAccessDirectory: URL?
-    private var fileAccessIsScoped = false
-    private var fileAccessPanelOpen = false
+    private var requestedFileURL: URL?
     private var savedTitle: String
     private var observations: [NSKeyValueObservation] = []
     private var audioObservation: KeyObserver?
@@ -479,6 +477,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func load(_ url: URL) {
+        requestedFileURL = url.isFileURL ? url : nil
         lastNavigationEvent = Date()
         clearTLSError()
         unloadedState = nil
@@ -519,41 +518,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func loadFile(_ url: URL) {
         guard let webView else { return }
-        let file = url.standardizedFileURL
-        let directory = file.deletingLastPathComponent()
-        if fileAccessDirectory?.standardizedFileURL != directory {
-            if fileAccessIsScoped { fileAccessDirectory?.stopAccessingSecurityScopedResource() }
-            fileAccessDirectory = nil
-            fileAccessIsScoped = false
-        }
-        if fileAccessDirectory == directory || FileManager.default.isReadableFile(atPath: file.path) {
-            webView.loadFileURL(file, allowingReadAccessTo: directory)
-            return
-        }
-        guard !fileAccessPanelOpen else { return }
-        fileAccessPanelOpen = true
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = directory
-        panel.message = "Choose the folder containing \(file.lastPathComponent) to open this local page."
-        panel.begin { [weak self] response in
-            guard let self else { return }
-            self.fileAccessPanelOpen = false
-            guard response == .OK, let selected = panel.url?.standardizedFileURL,
-                  selected == directory else { return }
-            self.fileAccessIsScoped = selected.startAccessingSecurityScopedResource()
-            self.fileAccessDirectory = selected
-            guard self.webView === webView else { return }
-            webView.loadFileURL(file, allowingReadAccessTo: selected)
-        }
+        requestedFileURL = url
+        webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
 
     func close() {
-        if fileAccessIsScoped { fileAccessDirectory?.stopAccessingSecurityScopedResource() }
-        fileAccessDirectory = nil
-        fileAccessIsScoped = false
         closing = false
         failScriptCalls("The page closed before the script finished.")
         scriptFrames = []
@@ -1044,6 +1013,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         showingErrorPage = errorPageLoading
         errorPageLoading = false
         if !showingErrorPage {
+            if webView.url?.isFileURL != true { requestedFileURL = nil }
             blockedURL = nil
             insecureURL = nil
             certErrorURL = nil
@@ -1175,13 +1145,17 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             tlsErrorMessage = e.localizedDescription
             host?.tabDidChange(self)
         }
-        let failing = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url
+        let failing = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? requestedFileURL ?? webView.url
         let allowProceed = Self.isServerCertError(e) && failing.flatMap { certHost(for: $0) } != nil
         errorPageLoading = true
         blockedURL = ErrorPage.isBlocked(e) ? failing : nil
         insecureURL = nil
         certErrorURL = allowProceed ? failing : nil
-        let page = ErrorPage.failed(error: e, url: failing, allowProceed: allowProceed)
+        let page = if failing?.isFileURL == true {
+            ErrorPage.fileUnavailable(url: failing)
+        } else {
+            ErrorPage.failed(error: e, url: failing, allowProceed: allowProceed)
+        }
         errorPageText = page.text
         webView.loadHTMLString(page.html, baseURL: failing)
     }
@@ -1662,6 +1636,12 @@ struct ErrorPage {
             button = ""
         }
         return page(heading: heading, detail: detail, url: url, button: button)
+    }
+
+    static func fileUnavailable(url: URL?) -> ErrorPage {
+        page(heading: "Can't open this file",
+             detail: "Twinkle can't access files outside its sandbox. Serve this page with a small static server, then open its http://localhost address in Twinkle.",
+             url: url, button: "")
     }
 
     /// An `http:` page whose HTTPS didn't work, as Chrome's HTTPS-First mode
