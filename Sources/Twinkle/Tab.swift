@@ -236,6 +236,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Where the tab will go once its web view exists.
     private var pendingURL: URL?
     private var requestedFileURL: URL?
+    private var folderAccess: FolderAccess?
+    private var failedFile: URL?
     private var savedTitle: String
     private var observations: [NSKeyValueObservation] = []
     private var audioObservation: KeyObserver?
@@ -377,6 +379,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             unloadedState = nil
             let webView = makeWebView(configuration: nil)
             self.webView = webView
+            if let file = pendingURL, file.isFileURL { restoreFolderAccess(for: file) }
             webView.interactionState = state
             if webView.url == nil { loadPending() } else { pendingURL = nil }
         } else if webView == nil, pendingURL != nil {
@@ -477,6 +480,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func load(_ url: URL) {
+        failedFile = nil
         requestedFileURL = url.isFileURL ? url : nil
         lastNavigationEvent = Date()
         clearTLSError()
@@ -519,10 +523,54 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func loadFile(_ url: URL) {
         guard let webView else { return }
         requestedFileURL = url
+        restoreFolderAccess(for: url)
         webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
 
+    private var canGrantFolderAccess: Bool {
+        AppState.shared.profile == nil && !AppState.shared.allowsAppleScript(containerID)
+    }
+
+    private func restoreFolderAccess(for file: URL) {
+        guard canGrantFolderAccess else { return }
+        folderAccess = FolderAccess.restore(for: file, in: AppState.shared.files)
+    }
+
+    private func chooseFolder(for file: URL, in webView: WKWebView) {
+        guard let window = webView.window, window.attachedSheet == nil else { return }
+        let directory = file.deletingLastPathComponent().standardizedFileURL
+        let pageID = navigationID
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.directoryURL = directory
+        panel.prompt = "Grant Access"
+        panel.message = "Choose \(directory.path) to open \(file.lastPathComponent). Twinkle will remember read access to this folder and its contents."
+        panel.beginSheetModal(for: window) { [weak self, weak webView] response in
+            guard response == .OK, let selected = panel.url, let self, let webView,
+                  self.webView === webView, self.navigationID == pageID,
+                  self.failedFile == file, self.canGrantFolderAccess else { return }
+            guard selected.standardizedFileURL.path == directory.path else {
+                let alert = NSAlert()
+                alert.messageText = "Choose the folder containing \(file.lastPathComponent)"
+                alert.informativeText = "Try again and select \(directory.path)."
+                alert.beginSheetModal(for: window, completionHandler: nil)
+                return
+            }
+            do {
+                try FolderAccess.remember(selected, in: AppState.shared.files)
+            } catch {
+                let alert = NSAlert(error: error)
+                alert.messageText = "Twinkle couldn't remember access to this folder"
+                alert.beginSheetModal(for: window, completionHandler: nil)
+            }
+            self.load(file)
+        }
+    }
+
     func close() {
+        folderAccess = nil
+        failedFile = nil
         closing = false
         failScriptCalls("The page closed before the script finished.")
         scriptFrames = []
@@ -730,6 +778,25 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // iframe, so that counts when the page itself made the iframe go
         // there; an ad's frame sending itself to an app doesn't.
         let scheme = url.scheme?.lowercased() ?? ""
+        // Folder grants apply to the entire process. A scriptable tab must
+        // not borrow another tab's active grant to open a local document.
+        if url.isFileURL, !errorPageLoading, AppState.shared.profile == nil,
+           AppState.shared.allowsAppleScript(containerID) {
+            decisionHandler(.cancel)
+            if action.targetFrame?.isMainFrame == true {
+                showError(URLError(.noPermissionsToReadFile, userInfo: [NSURLErrorFailingURLErrorKey: url]), in: webView)
+            }
+            return
+        }
+        if scheme == ErrorPage.grantFolderScheme {
+            decisionHandler(.cancel)
+            if showingErrorPage, let file = failedFile, canGrantFolderAccess,
+               action.navigationType == .formSubmitted, Self.isUserInitiated(action),
+               action.sourceFrame.isMainFrame, action.sourceFrame.webView === webView {
+                chooseFolder(for: file, in: webView)
+            }
+            return
+        }
         if scheme == ErrorPage.openAnywayScheme {
             decisionHandler(.cancel)
             // Only from the error page's own button, not from a page.
@@ -1012,8 +1079,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // The error page commits at the failed address: not a visit.
         showingErrorPage = errorPageLoading
         errorPageLoading = false
+        requestedFileURL = nil
         if !showingErrorPage {
-            if webView.url?.isFileURL != true { requestedFileURL = nil }
+            failedFile = nil
+            if webView.url?.isFileURL != true { folderAccess = nil }
             blockedURL = nil
             insecureURL = nil
             certErrorURL = nil
@@ -1151,8 +1220,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
         blockedURL = ErrorPage.isBlocked(e) ? failing : nil
         insecureURL = nil
         certErrorURL = allowProceed ? failing : nil
-        let page = if failing?.isFileURL == true {
-            ErrorPage.fileUnavailable(url: failing)
+        failedFile = failing?.isFileURL == true ? failing : nil
+        let page = if let failedFile {
+            ErrorPage.fileUnavailable(url: failedFile, canGrant: canGrantFolderAccess,
+                                      scriptable: AppState.shared.profile == nil && AppState.shared.allowsAppleScript(containerID))
         } else {
             ErrorPage.failed(error: e, url: failing, allowProceed: allowProceed)
         }
@@ -1616,6 +1687,7 @@ struct ErrorPage {
     /// Where every error page's Copy button goes. Not the page's own script:
     /// WebKit has no navigator.clipboard on `http:` pages.
     static let copyScheme = "twinkle-copy-error"
+    static let grantFolderScheme = "twinkle-grant-folder"
 
     static func isBlocked(_ error: NSError) -> Bool {
         error.domain == "WebKitErrorDomain" && error.code == 104
@@ -1638,10 +1710,16 @@ struct ErrorPage {
         return page(heading: heading, detail: detail, url: url, button: button)
     }
 
-    static func fileUnavailable(url: URL?) -> ErrorPage {
-        page(heading: "Can't open this file",
-             detail: "Twinkle can't access files outside its sandbox. Serve this page with a small static server, then open its http://localhost address in Twinkle.",
-             url: url, button: "")
+    static func fileUnavailable(url: URL, canGrant: Bool, scriptable: Bool) -> ErrorPage {
+        let button = canGrant
+            ? "<form action=\"\(grantFolderScheme):\"><button>Grant explicit access to folder</button></form>"
+            : ""
+        let reason = scriptable
+            ? "Containers open to AppleScript can't open local files."
+            : "Twinkle needs permission to read files outside its sandbox."
+        return page(heading: "Can't open this file",
+                    detail: reason + " Serve this page with a small static server, then open its http://localhost address in Twinkle.",
+                    url: url, button: button)
     }
 
     /// An `http:` page whose HTTPS didn't work, as Chrome's HTTPS-First mode

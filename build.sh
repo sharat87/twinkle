@@ -101,6 +101,7 @@ if [[ -n "$unsafe" ]]; then
   entitlements=".build/Twinkle-unsafe.entitlements"
   cp Resources/Twinkle.entitlements "$entitlements"
   /usr/libexec/PlistBuddy -c "Delete :com.apple.security.temporary-exception.files.home-relative-path.read-only" \
+    -c "Delete :com.apple.security.files.bookmarks.app-scope" \
     -c "Delete :com.apple.security.device.camera" -c "Delete :com.apple.security.device.audio-input" "$entitlements"
   codesign --force --options runtime --entitlements "$entitlements" --sign - "$stage" >/dev/null
 else

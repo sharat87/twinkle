@@ -76,6 +76,8 @@ The Twinkle menu opens each of these. WebKit keeps each container's site data in
 
 Downloads go to `~/Downloads`: that's all the sandbox lets Twinkle write.
 
+If Twinkle can't open a local page, choose **Grant explicit access to folder** on the error page. Confirm the file's containing folder to retry. Twinkle remembers read access to that folder and its contents across restarts. To forget a folder, quit Twinkle and remove its entry from `folder-access.json` in the Twinkle data folder. Test profiles don't save grants. In the regular app, containers open to AppleScript can't load local files. For those, serve the page on localhost instead.
+
 ### settings.json
 
 ```json
