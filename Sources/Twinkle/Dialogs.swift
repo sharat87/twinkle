@@ -88,6 +88,34 @@ enum Dialogs {
         present(alert, in: window) { _ in }
     }
 
+    /// A long report to read or copy.
+    static func showReport(_ report: String, title: String, message: String, in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "Copy")
+        alert.addButton(withTitle: "Close").keyEquivalent = "\u{1b}"
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 640, height: 320)
+        scroll.borderType = .bezelBorder
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            // Until it's open: AppKit scrolls selectable text part way down
+            // as the sheet lays itself out.
+            text.isSelectable = false
+            text.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            text.textContainerInset = NSSize(width: 2, height: 4)
+            text.string = report
+        }
+        alert.accessoryView = scroll
+        present(alert, in: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(report, forType: .string)
+        }
+        (scroll.documentView as? NSTextView)?.isSelectable = true
+    }
+
     private static func present(_ alert: NSAlert, in window: NSWindow?, done: @escaping (NSApplication.ModalResponse) -> Void) {
         if let window {
             alert.beginSheetModal(for: window, completionHandler: done)

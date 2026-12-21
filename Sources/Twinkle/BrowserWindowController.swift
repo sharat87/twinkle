@@ -78,6 +78,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     private lazy var suggestions = makeSuggestions()
 
     private var statusFile: URL?
+    /// The status line is "Error in Twinkle" (Exceptions).
+    private var statusIsException = false
     private var statusCancelAction: (() -> Void)?
     private var statusTimer: Timer?
     private var saveTimer: Timer?
@@ -142,6 +144,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         center.addObserver(forName: .status, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated { self?.showStatus(note.userInfo ?? [:]) }
         }
+        center.addObserver(forName: .exceptionsChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateExceptionStatus() }
+        }
+        updateExceptionStatus()
         for name in [Notification.Name.containersChanged, .settingsChanged] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -1829,6 +1835,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         statusButton.title = text
         statusButton.toolTip = info["detail"] as? String ?? text
         statusFile = info["file"] as? URL
+        statusIsException = false
+        statusIcon.contentTintColor = .secondaryLabelColor
         if let symbol = info["symbol"] as? String {
             statusIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         } else {
@@ -1855,9 +1863,28 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         statusIcon.isHidden = true
         statusCancelAction = nil
         statusCancel.isHidden = true
+        statusIsException = false
+        updateExceptionStatus()
+    }
+
+    /// Shows or takes away "Error in Twinkle". It waits for any other line,
+    /// like a download's progress, to go first.
+    private func updateExceptionStatus() {
+        guard Exceptions.hasUnseen else {
+            if statusIsException { clearStatus() }
+            return
+        }
+        guard statusButton.title.isEmpty else { return }
+        statusIsException = true
+        statusButton.title = "Error in Twinkle"
+        statusButton.toolTip = "Click for details to copy"
+        statusIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        statusIcon.contentTintColor = .systemRed
+        statusIcon.isHidden = false
     }
 
     @objc private func revealStatusFile(_ sender: Any?) {
+        if statusIsException { return Exceptions.show(in: window) }
         if let file = statusFile {
             NSWorkspace.shared.activateFileViewerSelecting([file])
         }

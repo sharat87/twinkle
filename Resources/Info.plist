@@ -23,7 +23,7 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
+	<string>Twinkle.TwinkleApplication</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<!-- AppleScript: Resources/Twinkle.sdef, Scripting.swift. -->

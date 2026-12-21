@@ -1,7 +1,8 @@
 import AppKit
 
 MainActor.assumeIsolated {
-    let app = NSApplication.shared
+    // First, so that NSApp is one of these.
+    let app = TwinkleApplication.shared
     // WebKit leaves continuous spell checking off in WKWebView unless
     // WebContinuousSpellCheckingEnabled is set (Safari registers it true).
     // Typing ' or " in a page's text field shouldn't turn it into a curly

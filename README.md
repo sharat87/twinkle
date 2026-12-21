@@ -276,11 +276,16 @@ Sources/Twinkle/       The macOS app (AppKit + WKWebView).
   JSONViewer               pretty-prints JSON responses
   AddressSuggestions       the address bar's dropdown
   Debug                    inspection hook used by debug.sh
+  Exceptions               "Error in Twinkle": exceptions AppKit caught
 scripts/make-icon.swift    draws the app icon (build.sh runs it)
 alfred/                    the Alfred workflow (scripts/make-alfred-workflow.sh packs it)
 ```
 
 The content-blocker JSON that `FilterConverter` produces is WebKit's format, which WebKitGTK also reads, and the data files are plain JSON. Porting means writing a new shell, not translating data.
+
+### When something goes wrong
+
+If Twinkle's own code throws an exception that macOS catches, it keeps running and the bottom of the tab list says **Error in Twinkle**. Click it for the error, stack trace and build commit; Copy puts it all on the clipboard, to paste into a coding agent or an issue. Nothing is sent anywhere. A crash isn't covered: macOS writes its own report for those, in Console › Crash Reports.
 
 ### Looking inside a running Twinkle
 

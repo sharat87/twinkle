@@ -16,6 +16,7 @@
 #   ./debug.sh mouse "left <x> <y>"     left-click at x, y points from the window's top left
 #   ./debug.sh mouse "move <x> <y>"     move the mouse there (link hovering), same points
 #   ./debug.sh appearance <light|dark|system>   for screenshots of both
+#   ./debug.sh throw                    raise an exception AppKit catches ("Error in Twinkle")
 #   ./debug.sh applescript <script>     run AppleScript inside a tell to Twinkle, print the result
 # TWINKLE_PROFILE=<folder> is required: it drives the Twinkle started with
 # `./build.sh release run --profile <folder>`. The usual Twinkle doesn't listen.
@@ -49,7 +50,7 @@ if [[ "${1:-}" == "menu" ]]; then
   cat "$dir/menu.txt"
   exit 0
 fi
-if [[ "${1:-}" =~ ^(external|select|type|key|press|action|mouse|appearance)$ ]]; then
+if [[ "${1:-}" =~ ^(external|select|type|key|press|action|mouse|appearance|throw)$ ]]; then
   "$tool" "dev.twinkle.debug.$1$suffix" "${2:-}"
   exit 0
 fi

@@ -166,7 +166,8 @@ enum Debug {
         DistributedNotificationCenter.default().addObserver(forName: name("press"), object: nil, queue: .main) { note in
             let keys = note.object as? String ?? ""
             MainActor.assumeIsolated {
-                guard let window = controller()?.window else { return }
+                guard let main = controller()?.window else { return }
+                let window = main.attachedSheet ?? main
                 let named: [String: (String, UInt16)] = ["return": ("\r", 36), "escape": ("\u{1b}", 53),
                                                          "delete": ("\u{7f}", 51), "tab": ("\t", 48),
                                                          "up": ("\u{F700}", 126), "down": ("\u{F701}", 125)]
@@ -227,6 +228,12 @@ enum Debug {
                     ?? (result.map { "\($0)" } ?? "")
                 try? FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
                 try? (text + "\n").write(to: file.appendingPathComponent("applescript.txt"), atomically: true, encoding: .utf8)
+            }
+        }
+        // `./debug.sh throw`: an exception AppKit catches, to see it reported.
+        DistributedNotificationCenter.default().addObserver(forName: name("throw"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                NSApp.perform(NSSelectorFromString("twinkleTestException"), with: nil, afterDelay: 0)
             }
         }
         // `./debug.sh select <index>`

@@ -82,6 +82,10 @@ cp "$bin" "$stage/Contents/MacOS/Twinkle"
 vtool -set-build-version macos 14.0 "$(xcrun --show-sdk-version)" -replace \
   -output "$stage/Contents/MacOS/Twinkle" "$stage/Contents/MacOS/Twinkle"
 cp Resources/Info.plist "$stage/Contents/Info.plist"
+# For "Error in Twinkle" reports: which code this is.
+commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+[[ -z "$(git status --porcelain 2>/dev/null)" ]] || commit+=" with uncommitted changes"
+/usr/libexec/PlistBuddy -c "Add :TwinkleCommit string $commit" "$stage/Contents/Info.plist"
 cp Resources/Twinkle.sdef "$stage/Contents/Resources/Twinkle.sdef"
 # The icon is drawn by a script; redrawn only when the script changes.
 icon=.build/AppIcon.icns
