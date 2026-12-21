@@ -2410,9 +2410,12 @@ final class TabTableView: NSTableView {
         super.draggingExited(sender)
     }
 
+    /// Called for every drag that ends in the window, over the page too.
+    /// Don't call super: AppKit declares this method but NSTableView doesn't
+    /// have it, and the exception leaves macOS thinking the drag never
+    /// finished, so the app gets no more drops until it's restarted.
     override func draggingEnded(_ sender: NSDraggingInfo) {
         cancelDragHover()
-        super.draggingEnded(sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
