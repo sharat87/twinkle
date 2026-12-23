@@ -92,6 +92,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
     /// which one ⌃Tab has got to.
     private var switcher: (order: [Tab], position: Int)?
     private let switcherPanel = TabSwitcherPanel()
+    /// The mouse button whose press the switcher took, so its release is
+    /// kept from the page too, and whether that press was on a tab.
+    private var switcherPress: (button: Int, onTab: Bool)?
     var sessionDidChange: (() -> Void)?
     var willClose: (() -> Void)?
 
@@ -157,6 +160,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
                     self?.tabs.forEach { $0.stopDisallowedCapture() }
                 }
             }
+        }
+        // An open menu (from the menu bar, say) swallows the letting go of ⌃
+        // that ends the switcher.
+        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishSwitcher(commit: true) }
         }
         installKeyMonitor()
         unloadTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -1496,6 +1504,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         let n = state.order.count
         state.position = (state.position + (backwards ? n - 1 : 1)) % n
         switcher = state
+        markSwitcherTab()
+    }
+
+    /// Marks the switcher's candidate in its list and in the tab list.
+    private func markSwitcherTab() {
+        guard let state = switcher else { return }
         if let i = index(of: state.order[state.position]) {
             syncingSelection = true
             table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
@@ -1527,6 +1541,38 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         let chosen = commit ? index(of: state.order[state.position]) : start
         if let chosen { select(chosen) } else { syncTableSelection() }
     }
+
+    /// Clicks while the switcher is up, any button (⌃ makes a left click a
+    /// right one): pressing a tab in the list marks it, releasing shows it.
+    /// Clicks elsewhere in the window do nothing. They mustn't get through:
+    /// a ⌃-click opens a context menu, which swallows the letting go of ⌃
+    /// that ends the switcher. Returns whether the event was dealt with.
+    private func switcherMouse(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            guard let press = switcherPress, press.button == event.buttonNumber else { return false }
+            switcherPress = nil
+            // ⌃ may have been let go mid-click, which showed the tab already.
+            if press.onTab, switcher != nil, switcherPanel.row(at: event) != nil { finishSwitcher(commit: true) }
+            return true
+        default:
+            switcherPress = nil
+            guard switcher != nil else { return false }
+            guard event.window === window || switcherPanel.owns(event) else {
+                finishSwitcher(commit: true)
+                return false
+            }
+            let row = switcherPanel.row(at: event)
+            switcherPress = (event.buttonNumber, row != nil)
+            if let row {
+                switcher?.position = row
+                markSwitcherTab()
+            }
+            return true
+        }
+    }
+
+    func debugSwitcherPoint(ofRow row: Int) -> (window: Int, point: NSPoint)? { switcherPanel.debugPoint(ofRow: row) }
 
     func debugSwitcherView() -> NSView? { switcherPanel.isVisible ? switcherPanel.contentView : nil }
 
@@ -1799,11 +1845,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
             self.stepSwitcher(backwards: flags.contains(.shift))
             return nil
         }
-        // The side buttons on a mouse (3 and 4, counting from 0) go back and
-        // forward, on release like Safari. Both halves of the click are kept
-        // from the page so it doesn't act on them too.
-        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) { [weak self] event in
-            guard let self, event.window === self.window, [3, 4].contains(event.buttonNumber) else { return event }
+        // The switcher's clicks, and the side buttons on a mouse (3 and 4,
+        // counting from 0), which go back and forward, on release like
+        // Safari. Both halves of the click are kept from the page so it
+        // doesn't act on them too.
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [
+            .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
+        ]) { [weak self] event in
+            guard let self else { return event }
+            if self.switcherMouse(event) { return nil }
+            guard event.type == .otherMouseDown || event.type == .otherMouseUp,
+                  event.window === self.window, [3, 4].contains(event.buttonNumber) else { return event }
             if event.type == .otherMouseUp {
                 if event.buttonNumber == 3 { self.goBack(nil) } else { self.goForward(nil) }
             }

@@ -2,7 +2,8 @@ import AppKit
 
 /// The list ⌃Tab steps through, most recently used first, while ⌃ is held:
 /// a copy of the tab list (the same rows) floating beside it. It never
-/// takes the keyboard or the mouse.
+/// takes the keyboard; it scrolls, and the window's mouse monitor handles
+/// clicks on it (BrowserWindowController.switcherMouse).
 @MainActor
 final class TabSwitcherPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private let panel: NSPanel
@@ -21,7 +22,6 @@ final class TabSwitcherPanel: NSObject, NSTableViewDataSource, NSTableViewDelega
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.ignoresMouseEvents = true
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
 
@@ -72,6 +72,23 @@ final class TabSwitcherPanel: NSObject, NSTableViewDataSource, NSTableViewDelega
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
         order = []
+    }
+
+    func owns(_ event: NSEvent) -> Bool { event.window === panel }
+
+    /// The row under a mouse event on the panel.
+    func row(at event: NSEvent) -> Int? {
+        guard owns(event), isVisible else { return nil }
+        let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+        return order.indices.contains(row) ? row : nil
+    }
+
+    /// For debug.sh: the middle of a row, in the panel, scrolled to if need be.
+    func debugPoint(ofRow row: Int) -> (window: Int, point: NSPoint)? {
+        guard isVisible, order.indices.contains(row) else { return nil }
+        table.scrollRowToVisible(row)
+        let rect = table.rect(ofRow: row)
+        return (panel.windowNumber, table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil))
     }
 
     /// Row 0's frame on screen, for debug.sh to check it lines up.

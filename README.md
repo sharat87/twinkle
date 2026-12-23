@@ -246,7 +246,7 @@ The workflow lives in `alfred/`; run that again after changing it, and Alfred of
 |---|---|
 | `⌘N` new window · `⌘T` new tab (same container) · `⌃⌘1`–`9` new tab in container · `⌥⌘T` new temporary container | `⌘W` close · `⇧⌘T` reopen closed tab · `⇧⌘N` reopen closed window · `⌘P` print (or Save as PDF, from the print panel) |
 | `⌘L` address · `⌘I` follow link · `⇧⌘I` focus first field (or the last one typed in) · `⌘F` find · `⌘G` / `⇧⌘G` next / previous | `⌘[` / `⌘]` back / forward · `⌘E` the tab's back/forward list (↑/↓ and Return, or click) · `⌘R` reload · `⇧⌘R` reload from origin |
-| `⌃Tab` recently used tabs (hold `⌃`, tap Tab to go further back, `⇧` reverses, Escape cancels) · `⇧⌘]` / `⇧⌘[` next / previous tab · `⌘1`–`⌘9` jump · `⇧⌘↑` / `⇧⌘↓` move tab up / down | `⌘+` (or `⌘=`) / `⌘-` / `⌘0` zoom, remembered per site · `⌃⌘S` tab list |
+| `⌃Tab` recently used tabs (hold `⌃`, tap Tab to go further back or click a tab, `⇧` reverses, Escape cancels) · `⇧⌘]` / `⇧⌘[` next / previous tab · `⌘1`–`⌘9` jump · `⇧⌘↑` / `⇧⌘↓` move tab up / down | `⌘+` (or `⌘=`) / `⌘-` / `⌘0` zoom, remembered per site · `⌃⌘S` tab list |
 | `⌥⇧⌘⌫` clear cookies and data for this site (Tools menu): everything the tab's container holds for the site, then a reload. For sign-ins that get stuck, like AWS. | `⇧⌘C` copy the page's address · `⌥⇧⌘C` copy it as a Markdown link, `[title](address)` |
 
 File › Show QR Code shows the page's address as a QR code, to open it on a phone with its camera; File › Share… is macOS's share sheet (AirDrop, Messages, Notes). Neither has a shortcut; give them one in System Settings.

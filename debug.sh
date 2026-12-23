@@ -14,6 +14,8 @@
 #   ./debug.sh menu "History/Recently Closed[/2]"   list a submenu's items, or click one (titles or 1-based numbers)
 #   ./debug.sh mouse <button>           click a mouse button mid-window (3 back, 4 forward)
 #   ./debug.sh mouse "left <x> <y>"     left-click at x, y points from the window's top left
+#   ./debug.sh mouse "ctrl <x> <y>"     the same with ⌃ held
+#   ./debug.sh mouse "switcher <row>"   ⌃-click a row (from 0) of the ⌃Tab list while it's up
 #   ./debug.sh mouse "move <x> <y>"     move the mouse there (link hovering), same points
 #   ./debug.sh appearance <light|dark|system>   for screenshots of both
 #   ./debug.sh throw                    raise an exception AppKit catches ("Error in Twinkle")

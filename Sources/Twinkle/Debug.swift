@@ -120,17 +120,28 @@ enum Debug {
         // queued like a real one so event monitors see it.
         // `./debug.sh mouse "left <x> <y>"`: a left click at that point,
         // in points from the window's top left, hit-tested like a real one
-        // (so the title bar gets it if it would).
+        // (so the title bar gets it if it would). "ctrl <x> <y>" is the
+        // same with ⌃ held, and "switcher <row>" a ⌃-click on that row of
+        // the ⌃Tab list.
         DistributedNotificationCenter.default().addObserver(forName: name("mouse"), object: nil, queue: .main) { note in
             let words = (note.object as? String ?? "").split(separator: " ")
             MainActor.assumeIsolated {
                 guard let window = controller()?.window, let view = window.contentView else { return }
-                if words.first == "left", words.count == 3, let x = Double(words[1]), let y = Double(words[2]) {
-                    let point = NSPoint(x: x, y: window.frame.height - y)
+                var click: (window: Int, point: NSPoint)?
+                if words.first == "left" || words.first == "ctrl", words.count == 3,
+                   let x = Double(words[1]), let y = Double(words[2]) {
+                    click = (window.windowNumber, NSPoint(x: x, y: window.frame.height - y))
+                } else if words.first == "switcher" {
+                    guard words.count == 2, let row = Int(words[1]),
+                          let target = controller()?.debugSwitcherPoint(ofRow: row) else { return }
+                    click = target
+                }
+                if let click {
                     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                         if let event = NSEvent.mouseEvent(
-                            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                            with: type, location: click.point, modifierFlags: words.first == "left" ? [] : .control,
+                            timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: click.window, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
                             NSApp.postEvent(event, atStart: false)
                         }
                     }
