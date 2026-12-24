@@ -9,9 +9,9 @@
 # your agent's shell): macOS asks the first time, or turn it on in System
 # Settings › Privacy & Security › Screen & System Audio Recording, then run
 # it again. It loads real sites (Wikipedia, Hacker News, httpbun.com, GitHub,
-# webrtc.github.io, d3ward.github.io, EFF's Cover Your Tracks), and Twinkle's
-# window comes to the front now and then, so leave the Mac alone while it runs
-# (about six minutes). When it's done, look the pictures over: a shot taken
+# webrtc.github.io, adblock.turtlecute.org, httpforever.com, EFF's Cover Your
+# Tracks), and Twinkle's window comes to the front now and then, so leave the
+# Mac alone while it runs (about eight minutes). When it's done, look the pictures over: a shot taken
 # before a page finished loading is easy to spot, and easy to retake by name.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -81,7 +81,7 @@ capture() {
   # (page.png from WebKit, window.png) and its state, beside the shot.
   if [[ -n ${SHOTS_DEBUG:-} ]]; then
     local base; base="$SHOTS_DEBUG/$(basename "$file" .png)"
-    d
+    d; sleep 1
     cp "$profile/debug/state.json" "$base-state.json" 2>/dev/null || true
     cp "$profile/debug/page.png" "$base-page.png" 2>/dev/null || true
     cp "$profile/debug/window.png" "$base-window.png" 2>/dev/null || true
@@ -167,7 +167,7 @@ fi
 
 if want https-first; then
   echo https-first
-  open_tab "http://neverssl.com/" Personal 4
+  open_tab "http://httpforever.com/" Personal 4
   shot https-first; close_tab
 fi
 
@@ -223,7 +223,7 @@ fi
 
 if want ads; then
   echo ads
-  open_tab "https://d3ward.github.io/toolz/adblock" Personal 15
+  open_tab "https://adblock.turtlecute.org/" Personal 20
   shot ads; close_tab
 fi
 
@@ -231,7 +231,7 @@ if want trackers; then
   echo trackers
   open_tab "https://coveryourtracks.eff.org/" Personal
   d press "{cmd-i}"; sleep 0.8; d press "test"; sleep 0.3; d press "{return}"
-  sleep 5; loaded 60; sleep 3
+  sleep 75
   shot trackers; close_tab
 fi
 
@@ -255,7 +255,7 @@ if want idle-tabs; then
   # the check runs once a minute.
   wait=$(( 150 - (SECONDS - started) ))
   (( wait > 0 )) && { echo "  waiting ${wait}s for background tabs to unload"; sleep "$wait"; }
-  d select 0; sleep 2
+  d select 2; sleep 3
   shot idle-tabs
 fi
 

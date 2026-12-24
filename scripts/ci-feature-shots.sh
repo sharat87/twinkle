@@ -34,11 +34,17 @@ SHOTS_DEBUG="$out/debug" scripts/feature-shots.sh "$@" 2>&1 | tee "$out/log.txt"
 status=${PIPESTATUS[0]}
 
 screencapture -x "$out/screen-at-end.png" || true
-cp docs/features/*.png "$out/" 2>/dev/null || true
+# The page into each window capture (see that script for why).
+mkdir -p "$out/raw"
+cp docs/features/*.png "$out/raw/" 2>/dev/null || true
+cp -R "$out/debug" "$out/raw/debug"
+python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1 || true
+python3 scripts/composite-feature-shots.py "$out/raw" "$out" | tee -a "$out/log.txt"
+rm -rf "$out/raw"
 ls -la "$out"
 # The pictures again, as base64 in the log, for reading them where the
 # artifact can't be downloaded: between "=== <file>" and "=== end" lines.
-for f in "$out"/*.png "$out"/debug/*; do
+for f in "$out"/*.png "$out"/debug/*-page.png; do
   [[ -f $f ]] || continue
   echo "=== ${f#"$out"/}"; base64 -b 76 -i "$f"; echo "=== end"
 done
