@@ -160,7 +160,9 @@ fi
 if want https-first; then
   echo https-first
   open_tab "http://httpforever.com/" Personal 4
-  shot https-first; close_tab
+  # Loaded again in each look: the warning's text takes its colours when
+  # it's made, and keeps them through a switch between light and dark.
+  shot https-first window 'd action reloadPage:; sleep 1; loaded 20; sleep 1'; close_tab
 fi
 
 if want hints; then
