@@ -11,11 +11,25 @@ mkdir -p "$out"
   ls -d /Applications/Xcode*.app
   xcode-select -p
   swift --version
+  echo "SDK $(xcrun --sdk macosx --show-sdk-version)"
   system_profiler SPDisplaysDataType | grep -E "Resolution|Retina|Display Type" || true
 } 2>&1 | tee "$out/mac.txt"
 
-status=0
-scripts/feature-shots.sh "$@" 2>&1 | tee "$out/log.txt" || status=$?
+# GitHub's Macs may have no Xcode with the macOS 27 SDK yet. Twinkle's few
+# macOS 27 calls (each behind #available, so they never run on macOS 26) are
+# taken out of this throwaway build so it compiles; nothing is committed.
+sdk="$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)"
+if (( sdk < 27 )); then
+  echo "macOS $sdk SDK: leaving out the macOS 27 calls for this build" | tee -a "$out/mac.txt"
+  perl -0pi -e 's/^\s*if #available\(macOS 27, \*\) \{ item\.preferredImageVisibility = \.visible \}\n//mg' \
+    Sources/Twinkle/AppDelegate.swift
+  perl -0pi -e 's/preferences\.globalPrivacyControlEnabled = true/_ = preferences/;
+               s/if #available\(macOS 27, \*\), !\(action\.navigationType == \.other && webView\.isLoading\) \{/if false {/;
+               s/preferences\.alternateRequest = request/_ = request/' Sources/Twinkle/Tab.swift
+  git diff --stat | tee -a "$out/mac.txt"
+fi
+
+scripts/feature-shots.sh "$@" 2>&1 | tee "$out/log.txt"
 status=${PIPESTATUS[0]}
 
 screencapture -x "$out/screen-at-end.png" || true
