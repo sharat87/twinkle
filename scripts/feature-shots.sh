@@ -9,7 +9,7 @@
 # your agent's shell): macOS asks the first time, or turn it on in System
 # Settings › Privacy & Security › Screen & System Audio Recording, then run
 # it again. It loads real sites (Wikipedia, Hacker News, httpbun.com, GitHub,
-# webrtc.github.io, adblock.turtlecute.org, httpforever.com, EFF's Cover Your
+# adblock.turtlecute.org, httpforever.com, EFF's Cover Your
 # Tracks), and Twinkle's window comes to the front now and then, so leave the
 # Mac alone while it runs (about eight minutes). When it's done, look the pictures over: a shot taken
 # before a page finished loading is easy to spot, and easy to retake by name.
@@ -154,15 +154,6 @@ if want gpc; then
   [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]] || echo "  (macOS 27 or later sends Sec-GPC; this Mac doesn't, so the header won't be in the shot)"
   open_tab "https://httpbun.com/headers" Personal
   shot gpc; close_tab
-fi
-
-if want permissions; then
-  echo permissions
-  open_tab "https://webrtc.github.io/samples/src/content/getusermedia/gum/" Personal
-  # The refusal shows at the foot of the tab list for a few seconds, so
-  # press the page's Open camera button (with hints) before each picture.
-  shot permissions window 'd press "{cmd-i}"; sleep 0.8; d press "open"; sleep 0.3; d press "{return}"; sleep 1.5'
-  close_tab
 fi
 
 if want https-first; then

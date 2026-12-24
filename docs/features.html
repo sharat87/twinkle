@@ -208,7 +208,15 @@
 <p class="also"><b>Also in:</b> Brave, on by default. Firefox, as a setting you turn on. Not Chrome.</p>
 </article>
 <article class="feature" id="permissions">
-<figure class="shot" style="--zoom: 1.5; --pos: 100% 100%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/permissions-dark.png"><img src="features/permissions-light.png" alt="A camera test page whose request was refused, noted at the foot of the tab list" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot code"><pre><code>// settings.json: the camera for an ID check,
+// both for calls, and nothing for anyone else.
+&quot;domains&quot;: {
+  &quot;verify.example.com&quot;: { &quot;allowCamera&quot;: true },
+  &quot;meet.google.com&quot;: {
+    &quot;allowCamera&quot;: true,
+    &quot;allowMicrophone&quot;: true
+  }
+}</code></pre></figure>
 <h3><a href="#permissions">No permission prompts</a></h3>
 <p>Prompts teach you to click Allow. Camera and mic are refused, quietly, except on sites you allow from the Tools menu; screen sharing and passkeys always are.</p>
 <p class="also"><b>Also in:</b> Firefox, Chrome and Brave, as a setting that blocks camera and mic requests, with exceptions per site; out of the box they ask. None turns passkeys away.</p>

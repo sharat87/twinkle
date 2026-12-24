@@ -27,8 +27,6 @@ for f in sorted(os.listdir(src)):
         cap.save(os.path.join(dst, f)); print(f, 'blank page'); continue
     # The page sits at the window's left, under the address row: its
     # bottom-left corner (the captures are 1x on GitHub's Macs).
-    # The tab list (241 points) covers the web view's right part.
-    page = page.crop((0, 0, min(page.width, cap.width - 241), page.height))
     pw, ph = page.size
     left, top = int(x), cap.height - int(y) - ph
     region = cap.crop((left, top, left + pw, top + ph))
