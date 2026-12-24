@@ -64,7 +64,8 @@ front() { d applescript "activate"; sleep 0.5; }
 # One window, the same size every time: wide enough for the tab list and a
 # page, small enough that the text stays readable on the page's cards.
 d applescript "set bounds of window 1 to {120, 120, 960, 680}"
-sleep 1
+# Once through dark and back, so the first shot's dark one isn't half-drawn.
+d appearance dark; sleep 2; d appearance system; sleep 1
 
 # window: the window alone, no shadow. screen: what's on screen over the
 # window, for panels that float above it (address suggestions, ⌃Tab list).
@@ -96,7 +97,7 @@ shot() {
     front
     [[ -n $again ]] && eval "$again"
     d appearance "$look"
-    sleep 1.5
+    sleep 2.5
     capture "$out/$name-$look.png" "$how"
     echo "  $out/$name-$look.png"
   done
@@ -223,6 +224,8 @@ if want trackers; then
   open_tab "https://coveryourtracks.eff.org/" Personal
   d press "{cmd-i}"; sleep 0.8; d press "test"; sleep 0.3; d press "{return}"
   sleep 75
+  # Down to the verdict under the logo.
+  d press "{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}"; sleep 1
   shot trackers; close_tab
 fi
 
