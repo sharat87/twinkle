@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features — Twinkle</title>
+<meta name="description" content="Every feature in Twinkle, the minimal macOS browser, what problem it solves, and which other browsers have it.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Twinkle’s features">
+<meta property="og:description" content="Each one is in Twinkle because it pays for itself. What it solves, and who else has it.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://twinkle.sharats.me/screenshot-light.png">
+<link rel="icon" href="icon.png">
+<style>
+  /* The colours and type of index.html, so the two pages match. */
+  :root {
+    --bg: #fbf6ee;
+    --surface: #fffdf9;
+    --text: #2a1f17;
+    --muted: #7a6a5c;
+    --line: #eadfcf;
+    --accent: #e8601c;
+    --accent-text: #c4500f;
+    --kbd-bg: #f3eadc;
+    --mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17120e;
+      --surface: #201913;
+      --text: #f2e9de;
+      --muted: #a8988a;
+      --line: #342a21;
+      --accent: #f07a3a;
+      --accent-text: #f59a62;
+      --kbd-bg: #2b221a;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: 24px; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.6 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-text); text-underline-offset: 0.15em; }
+  a:hover { text-decoration-thickness: 2px; }
+  code, kbd { font-family: var(--mono); font-size: 0.86em; }
+  kbd {
+    background: var(--kbd-bg);
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 0.05em 0.4em;
+    white-space: nowrap;
+  }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+  header { padding: 40px 0 48px; }
+  .home { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 600; }
+  .home img { width: 28px; height: 28px; }
+  h1 { font-size: 48px; line-height: 1.05; letter-spacing: -0.03em; margin: 40px 0 16px; font-weight: 700; }
+  .lede { font-size: 20px; color: var(--muted); max-width: 34em; margin: 0; }
+  .lede strong { color: var(--text); font-weight: 600; }
+
+  section { padding: 56px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 30px; letter-spacing: -0.02em; margin: 0 0 8px; line-height: 1.2; }
+  .sub { color: var(--muted); margin: 0 0 32px; }
+
+  .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .feature {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 14px 20px;
+    scroll-margin-top: 24px;
+  }
+  .feature h3 { margin: 18px 12px 6px; font-size: 19px; display: flex; align-items: center; gap: 10px; }
+  .feature h3::before {
+    content: "";
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+  }
+  .feature h3 a { color: inherit; text-decoration: none; }
+  .feature h3 a:hover { text-decoration: underline; }
+  .feature p { margin: 0 12px; }
+  .feature p.also { margin-top: 12px; color: var(--muted); font-size: 15px; line-height: 1.5; }
+  .feature p.also b { color: var(--text); font-weight: 600; }
+  .feature p.also.none { color: var(--accent-text); }
+
+  /* A screenshot of the whole window, cropped to the part that matters by
+     zooming toward --pos (an object-position) by --zoom. */
+  .shot {
+    margin: 0;
+    aspect-ratio: 3 / 2;
+    overflow: hidden;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    position: relative;
+  }
+  .shot img {
+    display: block;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    object-position: var(--pos, 50% 50%);
+    transform: scale(var(--zoom, 1));
+    transform-origin: var(--pos, 50% 50%);
+  }
+  .shot.missing img { visibility: hidden; }
+  .shot.missing::after {
+    content: "Screenshot to come";
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    color: var(--muted); font-size: 14px;
+    border: 2px dashed var(--line); border-radius: 9px;
+  }
+  .shot.code { display: flex; align-items: center; }
+  .shot.code pre {
+    margin: 0; padding: 16px 18px; width: 100%;
+    font: 12.5px/1.55 var(--mono);
+    overflow-x: auto;
+  }
+  .shot.code code { font-size: inherit; }
+
+  .fine { color: var(--muted); font-size: 13px; margin: 0; }
+  footer { border-top: 1px solid var(--line); padding: 32px 0 56px; color: var(--muted); font-size: 15px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  @media (max-width: 720px) {
+    body { font-size: 16px; }
+    .wrap { padding: 0 16px; }
+    h1 { font-size: 38px; margin-top: 28px; }
+    .lede { font-size: 18px; }
+    section { padding: 44px 0; }
+    h2 { font-size: 25px; }
+    .features { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <a class="home" href="./"><img src="icon.png" alt="">Twinkle</a>
+  <h1>Features</h1>
+  <p class="lede">Twinkle is small on purpose, so <strong>every feature here had to pay for itself</strong>: a problem that comes up again and again, solved with little code and little to look after. Each says what it solves, and whether Firefox, Chrome or Brave do the same.</p>
+</header>
+
+<section>
+<div class="wrap">
+<h2>Sign-ins, kept apart</h2>
+<p class="sub">One browser, several of you: work, personal, and the agent you let loose.</p>
+<div class="features">
+<article class="feature" id="containers">
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/containers-dark.png"><img src="features/containers-light.png" alt="A Wikipedia page open in the Work container, its name and colour beside the address" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#containers">Containers</a></h3>
+<p>Two accounts on one site, or shops kept away from your mail, without a second browser. Each container has its own cookie jar, and a site can be pinned to one so it always opens there.</p>
+<p class="also"><b>Also in:</b> Firefox, with Mozilla’s Multi-Account Containers add-on. Brave since version 1.92 (July 2026), once turned on in Settings. Chrome has profiles instead, each in windows of its own.</p>
+</article>
+<article class="feature" id="copy-cookies">
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/copy-cookies-dark.png"><img src="features/copy-cookies-light.png" alt="httpbun.com’s cookie page in the Work container, showing the one cookie copied from Personal" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#copy-cookies">Copy one site’s cookies</a></h3>
+<p>Handing one sign-in to another container, usually the one an agent works in, without the Google sign-in you used to get it. Only that site’s cookies go across.</p>
+<p class="also none">Not in Firefox, Chrome or Brave.</p>
+</article>
+<article class="feature" id="sign-in-ask">
+<figure class="shot" style="--zoom: 1.25; --pos: 50% 40%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/sign-in-ask-dark.png"><img src="features/sign-in-ask-light.png" alt="A link from another app, held while Twinkle asks which container it should open in" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#sign-in-ask">Sign-in links ask</a></h3>
+<p><code>aws login</code> and the like open a sign-in link from Terminal, and it’s easy to end up signed in to the wrong account. With more than one container, Twinkle asks which before it loads anything.</p>
+<p class="also none">Not in Firefox, Chrome or Brave.</p>
+</article>
+</div>
+</div>
+</section>
+<section>
+<div class="wrap">
+<h2>Private by default</h2>
+<p class="sub">Out of the box, with no extensions to vet and keep updated.</p>
+<div class="features">
+<article class="feature" id="ads">
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/ads-dark.png"><img src="features/ads-light.png" alt="An ad blocking test page reporting what Twinkle blocked" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#ads">Ads blocked</a></h3>
+<p>Ads make pages slow and follow you around. EasyList is built in, your own rules live in a text file, and cookie banners are hidden with a list too, so nothing gets accepted.</p>
+<p class="also"><b>Also in:</b> Brave, with Shields. Chrome blocks only ads on sites that break the Better Ads Standards. Firefox needs an extension.</p>
+</article>
+<article class="feature" id="trackers">
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/trackers-dark.png"><img src="features/trackers-light.png" alt="EFF’s Cover Your Tracks results in Twinkle" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#trackers">Trackers blocked</a></h3>
+<p>The scripts that follow you from site to site are blocked with EasyPrivacy, the same way as ads: one mechanism, two lists.</p>
+<p class="also"><b>Also in:</b> Firefox (Enhanced Tracking Protection) and Brave (Shields). Not Chrome.</p>
+</article>
+<article class="feature" id="tracking-parameters">
+<figure class="shot" style="--zoom: 1.3; --pos: 30% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/tracking-parameters-dark.png"><img src="features/tracking-parameters-light.png" alt="httpbun.com echoing a request: only the q parameter arrived, the utm and fbclid ones were taken off" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#tracking-parameters">Tracking parameters removed</a></h3>
+<p>Links arrive with <code>utm_source</code>, <code>fbclid</code> and friends tacked on, saying where you came from. They come off before the page loads, and off links you copy, so you don’t pass them on.</p>
+<p class="also"><b>Also in:</b> Firefox, in Strict tracking protection. Brave, for some (like <code>fbclid</code> and <code>gclid</code>) but not the <code>utm_</code> ones. Not Chrome.</p>
+</article>
+<article class="feature" id="gpc">
+<figure class="shot" style="--zoom: 1.3; --pos: 30% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/gpc-dark.png"><img src="features/gpc-light.png" alt="httpbun.com listing the request’s headers, with Sec-Gpc: 1 among them" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#gpc">Global Privacy Control</a></h3>
+<p>One header, <code>Sec-GPC: 1</code>, asking sites not to sell or share your data, which some US states make them honour. It costs nothing to send. (macOS 27 and later.)</p>
+<p class="also"><b>Also in:</b> Brave, on by default. Firefox, as a setting you turn on. Not Chrome.</p>
+</article>
+<article class="feature" id="permissions">
+<figure class="shot" style="--zoom: 1.5; --pos: 100% 100%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/permissions-dark.png"><img src="features/permissions-light.png" alt="A camera test page whose request was refused, noted at the foot of the tab list" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#permissions">No permission prompts</a></h3>
+<p>Prompts teach you to click Allow. Camera and mic are refused, quietly, except on sites you allow from the Tools menu; screen sharing and passkeys always are.</p>
+<p class="also"><b>Also in:</b> Firefox, Chrome and Brave, as a setting that blocks camera and mic requests, with exceptions per site; out of the box they ask. None turns passkeys away.</p>
+</article>
+<article class="feature" id="https-first">
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/https-first-dark.png"><img src="features/https-first-light.png" alt="Twinkle’s warning that neverssl.com couldn’t be loaded securely, with a button to load it over HTTP anyway" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#https-first">HTTPS first</a></h3>
+<p>Typing an address shouldn’t quietly get you an unencrypted page. Twinkle tries HTTPS, and if that fails says so, with a button to load it over HTTP; such pages are marked Not Secure.</p>
+<p class="also"><b>Also in:</b> Firefox (since version 136), Brave, and Chrome since version 154 (October 2026), which warns before a plain HTTP site.</p>
+</article>
+</div>
+</div>
+</section>
+<section>
+<div class="wrap">
+<h2>Keyboard first</h2>
+<p class="sub">The hands stay on the keys.</p>
+<div class="features">
+<article class="feature" id="hints">
+<figure class="shot" style="--zoom: 1.3; --pos: 20% 15%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/hints-dark.png"><img src="features/hints-light.png" alt="Hacker News with a label on every link, waiting for one to be typed" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#hints">Hints mode</a></h3>
+<p>Reaching for the mouse to click a link breaks the flow. Press <kbd>⌘I</kbd>, type the link’s text or the label it gets, and Return follows it.</p>
+<p class="also"><b>Also in:</b> Not built into Firefox, Chrome or Brave. Firefox’s <kbd>'</kbd> key finds a link by its text, without labels.</p>
+</article>
+<article class="feature" id="recent-tabs">
+<figure class="shot" style="--zoom: 1.2; --pos: 50% 50%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/recent-tabs-dark.png"><img src="features/recent-tabs-light.png" alt="The ⌃Tab list over the window, the tabs in the order they were last used" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#recent-tabs">Recent-order ⌃Tab</a></h3>
+<p>Most tab switching is back and forth between two or three. <kbd>⌃Tab</kbd> goes to the tab you used last, as in iTerm2 and Sublime Text; keep tapping Tab to go further back.</p>
+<p class="also"><b>Also in:</b> Firefox and Brave, as a setting. Not Chrome.</p>
+</article>
+<article class="feature" id="address-bar">
+<figure class="shot" style="--zoom: 1.3; --pos: 25% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/address-bar-dark.png"><img src="features/address-bar-light.png" alt="ghpul typed in the address bar, and GitHub’s pull requests page at the top of the suggestions" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#address-bar">Fuzzy address bar</a></h3>
+<p>You remember roughly where a page was, not its address. The letters you type need only appear in order: <code>ghpul</code> finds GitHub’s pull requests. About 2 ms a keystroke, across 50,000 pages.</p>
+<p class="also"><b>Also in:</b> Not in Firefox, Chrome or Brave: they look for what you type as written, so <code>ghpul</code> finds nothing there.</p>
+</article>
+</div>
+</div>
+</section>
+<section>
+<div class="wrap">
+<h2>Out of your way</h2>
+<p class="sub">Your tabs and the page, and very little else.</p>
+<div class="features">
+<article class="feature" id="tab-list">
+<figure class="shot" style="--zoom: 1.5; --pos: 100% 20%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/tab-list-dark.png"><img src="features/tab-list-light.png" alt="The tab list down the right of the window, with each tab’s full title" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#tab-list">Tabs down the right</a></h3>
+<p>Tabs along the top shrink until their titles are gone. Down the side, with the spare width wide screens have, each keeps its title.</p>
+<p class="also"><b>Also in:</b> Firefox, with vertical tabs, which can go on the right. Chrome (since April 2026, on the left) and Brave have vertical tabs too.</p>
+</article>
+<article class="feature" id="status-code">
+<figure class="shot" style="--zoom: 2; --pos: 82% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/status-code-dark.png"><img src="features/status-code-light.png" alt="httpbun.com’s teapot page, with 418 beside the address" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#status-code">Status code by the address</a></h3>
+<p>A page that looks fine can be a 404 or a 500 dressed up. The response status, like <code>200 OK</code>, sits beside the address, without opening developer tools.</p>
+<p class="also none">Not in Firefox, Chrome or Brave, outside their developer tools.</p>
+</article>
+<article class="feature" id="monospace">
+<figure class="shot" style="--zoom: 2; --pos: 25% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/monospace-dark.png"><img src="features/monospace-light.png" alt="The address bar showing a Wikipedia address in a monospace font" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#monospace">Monospace address bar</a></h3>
+<p>Phishing addresses lean on look-alike letters: <code>rn</code> for <code>m</code>, <code>l</code> for <code>I</code>. In a monospace font they’re easier to tell apart, and it’s one line of code.</p>
+<p class="also none">Not in Firefox, Chrome or Brave.</p>
+</article>
+<article class="feature" id="settings-file">
+<figure class="shot code"><pre><code>{
+  &quot;containers&quot;: {
+    &quot;Personal&quot;: { &quot;id&quot;: &quot;E007…&quot;, &quot;color&quot;: &quot;#3B82F6&quot; },
+    &quot;Work&quot;: { &quot;id&quot;: &quot;8BB4…&quot;, &quot;color&quot;: &quot;#F97316&quot; }
+  },
+  &quot;domains&quot;: {
+    &quot;mail.example.com&quot;: { &quot;container&quot;: &quot;Work&quot; },
+    &quot;news.example.com&quot;: { &quot;zoom&quot;: 1.25 }
+  },
+  &quot;unloadTabsAfterMinutes&quot;: 30
+}</code></pre></figure>
+<h3><a href="#settings-file">Settings are a file</a></h3>
+<p>A preferences window is a lot of UI to build and look after. <code>settings.json</code> is read again when you switch back to Twinkle, can be diffed, and can live with your dotfiles.</p>
+<p class="also"><b>Also in:</b> Firefox reads a <code>user.js</code> file as well as its settings pages. Chrome and Brave are set from their settings pages.</p>
+</article>
+<article class="feature" id="zoom">
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/zoom-dark.png"><img src="features/zoom-light.png" alt="A Wikipedia page zoomed in" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#zoom">Per-site zoom</a></h3>
+<p>Some sites set their text too small, every time. <kbd>⌘+</kbd> is remembered for the site, and <code>"*"</code> in <code>settings.json</code> sets a zoom for every site.</p>
+<p class="also"><b>Also in:</b> Firefox, Chrome and Brave all remember zoom per site.</p>
+</article>
+<article class="feature" id="idle-tabs">
+<figure class="shot" style="--zoom: 1.5; --pos: 100% 20%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/idle-tabs-dark.png"><img src="features/idle-tabs-light.png" alt="The tab list with background tabs dimmed, unloaded" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#idle-tabs">Idle tabs unload</a></h3>
+<p>A hundred open tabs shouldn’t cost a hundred pages’ worth of memory. Tabs left in the background for 30 minutes let their page go, and load again, scroll position and all, when you come back.</p>
+<p class="also"><b>Also in:</b> Chrome and Brave (Memory Saver). Firefox unloads tabs when memory runs low.</p>
+</article>
+</div>
+</div>
+</section>
+<section>
+<div class="wrap">
+<h2>For agents</h2>
+<p class="sub">Let an agent use the browser, on your terms. No MCP: there’s AppleScript.</p>
+<div class="features">
+<article class="feature" id="agent-containers">
+<figure class="shot code"><pre><code>tell application &quot;Twinkle&quot;
+  set t to new tab &quot;https://example.com&quot; in container &quot;Agent&quot;
+  snapshot t  -- the page as text, for the agent to read
+end tell
+
+-- A tab in your Personal container:
+do JavaScript &quot;return document.cookie&quot; in tab 1 of window 1
+-- error &quot;The tab is in the Personal container,
+--   which doesn&#x27;t allow AppleScript. …&quot;</code></pre></figure>
+<h3><a href="#agent-containers">Containers for agents</a></h3>
+<p>An agent driving your browser can reach everything you’re signed in to. Twinkle lets scripts drive only the containers you open to them, and the temporary ones they make; the rest they can’t touch.</p>
+<p class="also"><b>Also in:</b> Chrome and Brave take AppleScript, JavaScript included once you allow it, but for every profile at once. Firefox doesn’t run scripts in pages from AppleScript.</p>
+</article>
+<article class="feature" id="agent-recordings">
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/agent-recordings-dark.png"><img src="features/agent-recordings-light.png" alt="Tools › Agent Recordings: the recordings of what agents did, by day" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<h3><a href="#agent-recordings">Agent recordings</a></h3>
+<p>After an agent has been at work, you want to know what it did. Each step is kept, with its script, the page before and after, and what it clicked, for 14 days.</p>
+<p class="also none">Not in Firefox, Chrome or Brave.</p>
+</article>
+</div>
+</div>
+</section>
+
+<section>
+  <div class="wrap">
+    <p class="fine">“Also in” is what each browser does out of the box, with a setting of its own, or with its maker’s own add-on, as of December 2026. The screenshots are of Twinkle itself, in light and dark, following your Mac’s setting. For what Twinkle leaves out on purpose, see <a href="./#wont">what it won’t do</a>.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Twinkle is MIT licensed. <a href="https://github.com/sharat87/twinkle">Source on GitHub</a>.</span>
+    <span>Made by <a href="https://sharats.me">Shri</a>.</span>
+  </div>
+</footer>
+
+</body>
+</html>
