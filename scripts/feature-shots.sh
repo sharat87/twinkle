@@ -77,6 +77,16 @@ capture() {
   else
     screencapture -x -o -l "$id" "$file"
   fi
+  # With SHOTS_DEBUG=<folder>: Twinkle's own pictures of the same moment
+  # (page.png from WebKit, window.png) and its state, beside the shot.
+  if [[ -n ${SHOTS_DEBUG:-} ]]; then
+    local base; base="$SHOTS_DEBUG/$(basename "$file" .png)"
+    d
+    cp "$profile/debug/state.json" "$base-state.json" 2>/dev/null || true
+    cp "$profile/debug/page.png" "$base-page.png" 2>/dev/null || true
+    cp "$profile/debug/window.png" "$base-window.png" 2>/dev/null || true
+    cp "$profile/debug/page-error.txt" "$base-page-error.txt" 2>/dev/null || true
+  fi
 }
 
 # shot <name> [window|screen] [command to run again before each picture]
@@ -113,7 +123,7 @@ started=$SECONDS
 
 if want containers; then
   echo containers
-  open_tab "https://en.wikipedia.org/wiki/Multi-account_containers" Work
+  open_tab "https://en.wikipedia.org/wiki/HTTP_cookie" Work
   shot containers; close_tab
 fi
 

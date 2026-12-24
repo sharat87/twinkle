@@ -29,16 +29,17 @@ if (( sdk < 27 )); then
   git diff --stat | tee -a "$out/mac.txt"
 fi
 
-scripts/feature-shots.sh "$@" 2>&1 | tee "$out/log.txt"
+mkdir -p "$out/debug"
+SHOTS_DEBUG="$out/debug" scripts/feature-shots.sh "$@" 2>&1 | tee "$out/log.txt"
 status=${PIPESTATUS[0]}
 
 screencapture -x "$out/screen-at-end.png" || true
 cp docs/features/*.png "$out/" 2>/dev/null || true
-cp -R /tmp/twinkle-feature-shots/debug "$out/debug" 2>/dev/null || true
 ls -la "$out"
 # The pictures again, as base64 in the log, for reading them where the
 # artifact can't be downloaded: between "=== <file>" and "=== end" lines.
-for f in "$out"/*.png; do
-  echo "=== $(basename "$f")"; base64 -b 76 -i "$f"; echo "=== end"
+for f in "$out"/*.png "$out"/debug/*; do
+  [[ -f $f ]] || continue
+  echo "=== ${f#"$out"/}"; base64 -b 76 -i "$f"; echo "=== end"
 done
 exit "$status"
