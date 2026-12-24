@@ -1,0 +1,32 @@
+# Takes the screenshots for docs/features.html on one of GitHub's Macs, with
+# scripts/feature-shots.sh, and keeps them as an artifact to look over and
+# commit by hand. Run it from the Actions tab; give shot names to retake just
+# those. Everything else is in scripts/ci-feature-shots.sh.
+name: Feature screenshots
+on:
+  workflow_dispatch:
+    inputs:
+      shots:
+        description: Shot names, space separated (empty for all)
+        default: ""
+      runner:
+        description: Runner label
+        default: xcode-27
+  push:
+    branches: [features-page]
+    paths: [scripts/**]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci-feature-shots.sh ${{ inputs.shots }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: feature-shots
+          path: ${{ runner.temp }}/feature-shots/
+          if-no-files-found: warn
