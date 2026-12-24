@@ -114,7 +114,7 @@ echo "Opening the tabs every shot has in its tab list…"
 front
 open_tab "https://github.com/sharat87/twinkle/pulls" Personal
 open_tab "https://news.ycombinator.com/" Personal
-open_tab "https://en.wikipedia.org/wiki/WebKit" Personal
+open_tab "https://en.wikipedia.org/wiki/WebKit?banner=none" Personal
 open_tab "https://developer.apple.com/documentation/webkit/wkwebview" Work 4
 open_tab "https://httpbun.com/" Personal
 d menu "Tools/Download Filter Lists Now" || true
@@ -124,7 +124,7 @@ started=$SECONDS
 
 if want containers; then
   echo containers
-  open_tab "https://en.wikipedia.org/wiki/HTTP_cookie" Work
+  open_tab "https://en.wikipedia.org/wiki/HTTP_cookie?banner=none" Work
   shot containers; close_tab
 fi
 
@@ -202,13 +202,13 @@ fi
 
 if want monospace; then
   echo monospace
-  open_tab "https://en.wikipedia.org/wiki/IDN_homograph_attack" Personal
+  open_tab "https://en.wikipedia.org/wiki/IDN_homograph_attack?banner=none" Personal
   shot monospace; close_tab
 fi
 
 if want zoom; then
   echo zoom
-  open_tab "https://en.wikipedia.org/wiki/Page_zooming" Personal
+  open_tab "https://en.wikipedia.org/wiki/Page_zooming?banner=none" Personal
   d action zoomIn:; sleep 0.5; d action zoomIn:; sleep 1.5
   shot zoom; close_tab
 fi
@@ -224,14 +224,15 @@ if want trackers; then
   open_tab "https://coveryourtracks.eff.org/" Personal
   d press "{cmd-i}"; sleep 0.8; d press "test"; sleep 0.3; d press "{return}"
   sleep 75
-  # Down to the verdict under the logo.
-  d press "{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}"; sleep 1
-  shot trackers; close_tab
+  # A taller window, for the verdict under the logo.
+  d applescript "set bounds of window 1 to {120, 40, 960, 740}"; sleep 3
+  shot trackers
+  d applescript "set bounds of window 1 to {120, 120, 960, 680}"; sleep 1; close_tab
 fi
 
 if want agent-recordings; then
   echo agent-recordings
-  d applescript 'set t to new tab "https://en.wikipedia.org/wiki/Special:Random" in container "Agent"
+  d applescript 'set t to new tab "https://en.wikipedia.org/wiki/Special:Random?banner=none" in container "Agent"
 wait for t
 note "Looking for a random article to read" in t
 snapshot t

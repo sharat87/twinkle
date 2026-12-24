@@ -170,7 +170,7 @@
 <p class="also none">Not in Firefox, Chrome or Brave.</p>
 </article>
 <article class="feature" id="sign-in-ask">
-<figure class="shot" style="--zoom: 1.25; --pos: 50% 40%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/sign-in-ask-dark.png"><img src="features/sign-in-ask-light.png" alt="A link from another app, held while Twinkle asks which container it should open in" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/sign-in-ask-dark.png"><img src="features/sign-in-ask-light.png" alt="A link from another app, held while Twinkle asks which container it should open in" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#sign-in-ask">Sign-in links ask</a></h3>
 <p><code>aws login</code> and the like open a sign-in link from Terminal, and it’s easy to end up signed in to the wrong account. With more than one container, Twinkle asks which before it loads anything.</p>
 <p class="also none">Not in Firefox, Chrome or Brave.</p>
@@ -190,19 +190,19 @@
 <p class="also"><b>Also in:</b> Brave, with Shields. Chrome blocks only ads on sites that break the Better Ads Standards. Firefox needs an extension.</p>
 </article>
 <article class="feature" id="trackers">
-<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/trackers-dark.png"><img src="features/trackers-light.png" alt="EFF’s Cover Your Tracks results in Twinkle" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.15; --pos: 0% 100%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/trackers-dark.png"><img src="features/trackers-light.png" alt="EFF’s Cover Your Tracks results in Twinkle" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#trackers">Trackers blocked</a></h3>
 <p>The scripts that follow you from site to site are blocked with EasyPrivacy, the same way as ads: one mechanism, two lists.</p>
 <p class="also"><b>Also in:</b> Firefox (Enhanced Tracking Protection) and Brave (Shields). Not Chrome.</p>
 </article>
 <article class="feature" id="tracking-parameters">
-<figure class="shot" style="--zoom: 1.3; --pos: 30% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/tracking-parameters-dark.png"><img src="features/tracking-parameters-light.png" alt="httpbun.com echoing a request: only the q parameter arrived, the utm and fbclid ones were taken off" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.4; --pos: 0% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/tracking-parameters-dark.png"><img src="features/tracking-parameters-light.png" alt="httpbun.com echoing a request: only the q parameter arrived, the utm and fbclid ones were taken off" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#tracking-parameters">Tracking parameters removed</a></h3>
 <p>Links arrive with <code>utm_source</code>, <code>fbclid</code> and friends tacked on, saying where you came from. They come off before the page loads, and off links you copy, so you don’t pass them on.</p>
 <p class="also"><b>Also in:</b> Firefox, in Strict tracking protection. Brave, for some (like <code>fbclid</code> and <code>gclid</code>) but not the <code>utm_</code> ones. Not Chrome.</p>
 </article>
 <article class="feature" id="gpc">
-<figure class="shot" style="--zoom: 1.3; --pos: 30% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/gpc-dark.png"><img src="features/gpc-light.png" alt="httpbun.com listing the request’s headers, with Sec-Gpc: 1 among them" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.4; --pos: 0% 100%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/gpc-dark.png"><img src="features/gpc-light.png" alt="httpbun.com listing the request’s headers, with Sec-Gpc: 1 among them" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#gpc">Global Privacy Control</a></h3>
 <p>One header, <code>Sec-GPC: 1</code>, asking sites not to sell or share your data, which some US states make them honour. It costs nothing to send. (macOS 27 and later.)</p>
 <p class="also"><b>Also in:</b> Brave, on by default. Firefox, as a setting you turn on. Not Chrome.</p>
@@ -220,7 +220,7 @@
 <p class="also"><b>Also in:</b> Firefox, Chrome and Brave, as a setting that blocks camera and mic requests, with exceptions per site; out of the box they ask. None turns passkeys away.</p>
 </article>
 <article class="feature" id="https-first">
-<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/https-first-dark.png"><img src="features/https-first-light.png" alt="Twinkle’s warning that neverssl.com couldn’t be loaded securely, with a button to load it over HTTP anyway" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.2; --pos: 0% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/https-first-dark.png"><img src="features/https-first-light.png" alt="Twinkle’s warning that neverssl.com couldn’t be loaded securely, with a button to load it over HTTP anyway" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#https-first">HTTPS first</a></h3>
 <p>Typing an address shouldn’t quietly get you an unencrypted page. Twinkle tries HTTPS, and if that fails says so, with a button to load it over HTTP; such pages are marked Not Secure.</p>
 <p class="also"><b>Also in:</b> Firefox (since version 136), Brave, and Chrome since version 154 (October 2026), which warns before a plain HTTP site.</p>
@@ -234,19 +234,19 @@
 <p class="sub">The hands stay on the keys.</p>
 <div class="features">
 <article class="feature" id="hints">
-<figure class="shot" style="--zoom: 1.3; --pos: 20% 15%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/hints-dark.png"><img src="features/hints-light.png" alt="Hacker News with a label on every link, waiting for one to be typed" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.3; --pos: 0% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/hints-dark.png"><img src="features/hints-light.png" alt="Hacker News with a label on every link, waiting for one to be typed" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#hints">Hints mode</a></h3>
 <p>Reaching for the mouse to click a link breaks the flow. Press <kbd>⌘I</kbd>, type the link’s text or the label it gets, and Return follows it.</p>
 <p class="also"><b>Also in:</b> Not built into Firefox, Chrome or Brave. Firefox’s <kbd>'</kbd> key finds a link by its text, without labels.</p>
 </article>
 <article class="feature" id="recent-tabs">
-<figure class="shot" style="--zoom: 1.2; --pos: 50% 50%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/recent-tabs-dark.png"><img src="features/recent-tabs-light.png" alt="The ⌃Tab list over the window, the tabs in the order they were last used" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.3; --pos: 60% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/recent-tabs-dark.png"><img src="features/recent-tabs-light.png" alt="The ⌃Tab list over the window, the tabs in the order they were last used" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#recent-tabs">Recent-order ⌃Tab</a></h3>
 <p>Most tab switching is back and forth between two or three. <kbd>⌃Tab</kbd> goes to the tab you used last, as in iTerm2 and Sublime Text; keep tapping Tab to go further back.</p>
 <p class="also"><b>Also in:</b> Firefox and Brave, as a setting. Not Chrome.</p>
 </article>
 <article class="feature" id="address-bar">
-<figure class="shot" style="--zoom: 1.3; --pos: 25% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/address-bar-dark.png"><img src="features/address-bar-light.png" alt="ghpul typed in the address bar, and GitHub’s pull requests page at the top of the suggestions" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.5; --pos: 0% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/address-bar-dark.png"><img src="features/address-bar-light.png" alt="ghpul typed in the address bar, and GitHub’s pull requests page at the top of the suggestions" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#address-bar">Fuzzy address bar</a></h3>
 <p>You remember roughly where a page was, not its address. The letters you type need only appear in order: <code>ghpul</code> finds GitHub’s pull requests. About 2 ms a keystroke, across 50,000 pages.</p>
 <p class="also"><b>Also in:</b> Not in Firefox, Chrome or Brave: they look for what you type as written, so <code>ghpul</code> finds nothing there.</p>
@@ -260,19 +260,19 @@
 <p class="sub">Your tabs and the page, and very little else.</p>
 <div class="features">
 <article class="feature" id="tab-list">
-<figure class="shot" style="--zoom: 1.5; --pos: 100% 20%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/tab-list-dark.png"><img src="features/tab-list-light.png" alt="The tab list down the right of the window, with each tab’s full title" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.3; --pos: 100% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/tab-list-dark.png"><img src="features/tab-list-light.png" alt="The tab list down the right of the window, with each tab’s full title" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#tab-list">Tabs down the right</a></h3>
 <p>Tabs along the top shrink until their titles are gone. Down the side, with the spare width wide screens have, each keeps its title.</p>
 <p class="also"><b>Also in:</b> Firefox, with vertical tabs, which can go on the right. Chrome (since April 2026, on the left) and Brave have vertical tabs too.</p>
 </article>
 <article class="feature" id="status-code">
-<figure class="shot" style="--zoom: 2; --pos: 82% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/status-code-dark.png"><img src="features/status-code-light.png" alt="httpbun.com’s teapot page, with 418 beside the address" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.6; --pos: 60% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/status-code-dark.png"><img src="features/status-code-light.png" alt="httpbun.com’s teapot page, with 418 beside the address" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#status-code">Status code by the address</a></h3>
 <p>A page that looks fine can be a 404 or a 500 dressed up. The response status, like <code>200 OK</code>, sits beside the address, without opening developer tools.</p>
 <p class="also none">Not in Firefox, Chrome or Brave, outside their developer tools.</p>
 </article>
 <article class="feature" id="monospace">
-<figure class="shot" style="--zoom: 2; --pos: 25% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/monospace-dark.png"><img src="features/monospace-light.png" alt="The address bar showing a Wikipedia address in a monospace font" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.5; --pos: 0% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/monospace-dark.png"><img src="features/monospace-light.png" alt="The address bar showing a Wikipedia address in a monospace font" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#monospace">Monospace address bar</a></h3>
 <p>Phishing addresses lean on look-alike letters: <code>rn</code> for <code>m</code>, <code>l</code> for <code>I</code>. In a monospace font they’re easier to tell apart, and it’s one line of code.</p>
 <p class="also none">Not in Firefox, Chrome or Brave.</p>
@@ -300,7 +300,7 @@
 <p class="also"><b>Also in:</b> Firefox, Chrome and Brave all remember zoom per site.</p>
 </article>
 <article class="feature" id="idle-tabs">
-<figure class="shot" style="--zoom: 1.5; --pos: 100% 20%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/idle-tabs-dark.png"><img src="features/idle-tabs-light.png" alt="The tab list with background tabs dimmed, unloaded" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.3; --pos: 100% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/idle-tabs-dark.png"><img src="features/idle-tabs-light.png" alt="The tab list with background tabs dimmed, unloaded" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#idle-tabs">Idle tabs unload</a></h3>
 <p>A hundred open tabs shouldn’t cost a hundred pages’ worth of memory. Tabs left in the background for 30 minutes let their page go, and load again, scroll position and all, when you come back.</p>
 <p class="also"><b>Also in:</b> Chrome and Brave (Memory Saver). Firefox unloads tabs when memory runs low.</p>
@@ -328,7 +328,7 @@ do JavaScript &quot;return document.cookie&quot; in tab 1 of window 1
 <p class="also"><b>Also in:</b> Chrome and Brave take AppleScript, JavaScript included once you allow it, but for every profile at once. Firefox doesn’t run scripts in pages from AppleScript.</p>
 </article>
 <article class="feature" id="agent-recordings">
-<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="features/agent-recordings-dark.png"><img src="features/agent-recordings-light.png" alt="Tools › Agent Recordings: the recordings of what agents did, by day" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
+<figure class="shot" style="--zoom: 1.5; --pos: 0% 0%"><picture><source media="(prefers-color-scheme: dark)" srcset="features/agent-recordings-dark.png"><img src="features/agent-recordings-light.png" alt="Tools › Agent Recordings: the recordings of what agents did, by day" loading="lazy" onerror="this.closest('figure').classList.add('missing')"></picture></figure>
 <h3><a href="#agent-recordings">Agent recordings</a></h3>
 <p>After an agent has been at work, you want to know what it did. Each step is kept, with its script, the page before and after, and what it clicked, for 14 days.</p>
 <p class="also none">Not in Firefox, Chrome or Brave.</p>

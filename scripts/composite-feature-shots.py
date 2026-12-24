@@ -30,11 +30,13 @@ for f in sorted(os.listdir(src)):
     pw, ph = page.size
     left, top = int(x), cap.height - int(y) - ph
     region = cap.crop((left, top, left + pw, top + ph))
-    # The blank the page left: the commonest colour in that region.
+    # The blank the page left: the commonest colour in that region. Every
+    # pixel that isn't exactly that colour was drawn by Twinkle (or is a
+    # native page, like an error), so it stays.
     colors = region.getcolors(pw * ph)
     blank = max(colors)[1]
     solid = Image.new('RGBA', region.size, blank)
-    diff = ImageChops.difference(region, solid).convert('L').point(lambda v: 255 if v > 24 else 0)
+    diff = ImageChops.difference(region, solid).convert('L').point(lambda v: 255 if v else 0)
     merged = Image.composite(region, page, diff)
     out = cap.copy(); out.paste(merged, (left, top))
     out.save(os.path.join(dst, f))
