@@ -736,6 +736,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
     // MARK: Navigation
 
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
+    /// WebKit's private `_WKNavigationActionPolicyAllowWithoutTryingAppLink`
+    /// (`WKNavigationActionPolicyAllow + 2`): loads the page inside Twinkle
+    /// instead of handing `http`/`https` links off to Universal Links or
+    /// Safari Web Apps (PWAs), which would bypass containers without asking.
+    private static let allowWithoutAppLink =
+        WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
                  decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
@@ -854,7 +860,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKUIDelegate {
             Blocker.shared.tune(webView.configuration.userContentController, host: host,
                                 letThrough: host != nil && host == letThroughHost)
         }
-        decisionHandler(.allow)
+        decisionHandler(Self.allowWithoutAppLink)
     }
 
     /// Asks before a page sends you to an app, naming the app and the
