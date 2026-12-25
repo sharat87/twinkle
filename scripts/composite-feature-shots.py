@@ -18,26 +18,21 @@
 import json, re, sys, os
 from PIL import Image, ImageChops, ImageDraw
 
-# In the window's points from its top left (the shots are 1x): x0, y0, x1, y1.
-# "float" is the floating list of a screen shot (FLOATS below).
+# In the window's points from its top left (the shots are 1x): x0, y0, x1, y1,
+# given p, the page's width (where the tab list starts, which varies), and w,
+# the window's. "float" is the floating list of a screen shot (float_rect).
 SPOTS = {
-    'containers': [(80, 6, 168, 34)],
-    'copy-cookies': [(80, 6, 140, 34), (6, 84, 360, 212)],
-    'tracking-parameters': [(180, 6, 600, 34), (20, 140, 230, 210)],
-    'gpc': [(40, 432, 260, 460)],
-    'status-code': [(518, 6, 670, 34)],
-    'monospace': [(180, 6, 600, 34)],
-    'zoom': [(690, 530, 830, 556)],
-    'idle-tabs': [(674, 6, 840, 230)],
-    'tab-list': [(674, 6, 840, 230)],
-    'recent-tabs': ['float'],
-    'address-bar': ['float'],
-}
-# Where the floating list sits in a screen shot: the address suggestions under
-# the address field, and the ⌃Tab list (from Twinkle's state when it has it).
-FLOATS = {
-    'address-bar': (173, 40, 596, 156),
-    'recent-tabs': (12, 6, 664, 220),
+    'containers': lambda p, w: [(80, 6, 168, 34)],
+    'copy-cookies': lambda p, w: [(80, 6, 140, 34), (6, 84, 360, 212)],
+    'tracking-parameters': lambda p, w: [(178, 6, p - 76, 34), (20, 140, 230, 210)],
+    'gpc': lambda p, w: [(40, 432, 260, 460)],
+    'status-code': lambda p, w: [(p - 158, 6, p - 4, 34)],
+    'monospace': lambda p, w: [(178, 6, p - 76, 34)],
+    'zoom': lambda p, w: [(p + 24, 528, w - 24, 556)],
+    'idle-tabs': lambda p, w: [(p + 2, 6, w - 2, 230)],
+    'tab-list': lambda p, w: [(p + 2, 6, w - 2, 230)],
+    'recent-tabs': lambda p, w: ['float'],
+    'address-bar': lambda p, w: ['float'],
 }
 ORANGE = {'light': (232, 96, 28, 255), 'dark': (240, 122, 58, 255)}
 
@@ -90,7 +85,15 @@ def float_rect(st, slug, cap):
     if sw:
         x, y, w, h = map(float, re.findall(r'-?[\d.]+', sw))
         return (int(x), int(cap.height - y - h), int(x + w), int(cap.height - y))
-    return FLOATS.get(slug)
+    if slug == 'address-bar':
+        # Under the address field, which ends 76 points short of the page's edge.
+        return (172, 40, page_width(st, cap) - 76, 156)
+    return None
+
+
+def page_width(st, cap):
+    m = re.findall(r'-?[\d.]+', st.get('pageFrame', ''))
+    return int(float(m[2])) if len(m) == 4 else cap.width - 171
 
 
 def spotlight(img, boxes, look):
@@ -115,11 +118,12 @@ for f in sorted(os.listdir(src)):
     slug, look = base.rsplit('-', 1)
     raw = Image.open(os.path.join(src, f)).convert('RGBA')
     out, note = paste_page(raw, src, base)
+    statef = os.path.join(src, 'debug', base + '-state.json')
+    st = json.load(open(statef)) if os.path.exists(statef) else {}
     boxes = []
-    for b in SPOTS.get(slug, []):
+    spots = SPOTS.get(slug)
+    for b in (spots(page_width(st, raw), raw.width) if spots else []):
         if b == 'float':
-            statef = os.path.join(src, 'debug', base + '-state.json')
-            st = json.load(open(statef)) if os.path.exists(statef) else {}
             b = float_rect(st, slug, raw)
             if b is None:
                 continue
