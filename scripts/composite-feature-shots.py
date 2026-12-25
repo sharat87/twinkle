@@ -19,7 +19,7 @@ import json, re, sys, os
 from PIL import Image, ImageChops, ImageDraw
 
 # In the window's points from its top left (the shots are 1x): x0, y0, x1, y1.
-# "float" is the floating list of a screen shot, found by what differs.
+# "float" is the floating list of a screen shot (FLOATS below).
 SPOTS = {
     'containers': [(80, 6, 168, 34)],
     'copy-cookies': [(80, 6, 140, 34), (6, 84, 360, 212)],
@@ -32,6 +32,12 @@ SPOTS = {
     'tab-list': [(674, 6, 840, 230)],
     'recent-tabs': ['float'],
     'address-bar': ['float'],
+}
+# Where the floating list sits in a screen shot: the address suggestions under
+# the address field, and the ⌃Tab list (from Twinkle's state when it has it).
+FLOATS = {
+    'address-bar': (173, 40, 596, 156),
+    'recent-tabs': (12, 6, 664, 220),
 }
 ORANGE = {'light': (232, 96, 28, 255), 'dark': (240, 122, 58, 255)}
 
@@ -70,26 +76,21 @@ def paste_page(cap, src, base):
     out = cap.copy()
     out.paste(Image.composite(region, page, drawn), (left, top))
     if screen is not None:
-        # What's on screen but not in the window: the floating list (and the
-        # desktop at the window's rounded corners).
-        moved = ImageChops.difference(screen, cap).convert('L').point(lambda v: 255 if v > 8 else 0)
-        out = Image.composite(screen, out, moved)
+        # The floating list, as it was on screen. (Not by what differs from
+        # the window alone: where the list's background matches the blank
+        # page, the page would show through.)
+        box = float_rect(st, base.rsplit('-', 1)[0], cap)
+        if box:
+            out.paste(screen.crop(box), box[:2])
     return out, f'page {page.size} at {(left, top)}'
 
 
-def float_box(src, base, cap):
-    wonlyf = os.path.join(src, 'debug', base + '-window.png')
-    if not os.path.exists(wonlyf):
-        return None
-    wonly = Image.open(wonlyf).convert('RGBA')
-    if wonly.size != cap.size:
-        return None
-    diff = ImageChops.difference(cap, wonly).convert('L').point(lambda v: 255 if v > 8 else 0)
-    # Leave out the window's rounded corners, where the desktop shows.
-    d = ImageDraw.Draw(diff)
-    for x, y in [(0, 0), (cap.width - 14, 0), (0, cap.height - 14), (cap.width - 14, cap.height - 14)]:
-        d.rectangle((x, y, x + 14, y + 14), fill=0)
-    return diff.getbbox()
+def float_rect(st, slug, cap):
+    sw = (st.get('switcher') or {}).get('panel') if slug == 'recent-tabs' else None
+    if sw:
+        x, y, w, h = map(float, re.findall(r'-?[\d.]+', sw))
+        return (int(x), int(cap.height - y - h), int(x + w), int(cap.height - y))
+    return FLOATS.get(slug)
 
 
 def spotlight(img, boxes, look):
@@ -117,7 +118,9 @@ for f in sorted(os.listdir(src)):
     boxes = []
     for b in SPOTS.get(slug, []):
         if b == 'float':
-            b = float_box(src, base, raw)
+            statef = os.path.join(src, 'debug', base + '-state.json')
+            st = json.load(open(statef)) if os.path.exists(statef) else {}
+            b = float_rect(st, slug, raw)
             if b is None:
                 continue
         boxes.append(b)

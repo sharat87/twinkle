@@ -215,7 +215,8 @@ if want zoom; then
   echo zoom
   open_tab "https://en.wikipedia.org/wiki/Page_zooming?banner=none" Personal
   d action zoomIn:; sleep 0.5; d action zoomIn:; sleep 1.5
-  shot zoom; close_tab
+  # "Zoom 125%" shows at the foot of the tab list for a few seconds.
+  shot zoom window 'd action zoomOut:; sleep 0.5; d action zoomIn:; sleep 1'; close_tab
 fi
 
 if want ads; then
