@@ -73,19 +73,22 @@ capture() {
   local file=$1 how=$2 info id x y w h
   info="$("$tool" "$pid")"
   read -r id x y w h <<<"$info"
+  local base=""
+  [[ -n ${SHOTS_DEBUG:-} ]] && base="$SHOTS_DEBUG/$(basename "$file" .png)"
   if [[ $how == screen ]]; then
     screencapture -x -R "$x,$y,$w,$h" "$file"
+    # The window alone too, without what floats over it.
+    [[ -n $base ]] && screencapture -x -o -l "$id" "$base-window.png"
   else
     screencapture -x -o -l "$id" "$file"
   fi
-  # With SHOTS_DEBUG=<folder>: Twinkle's own pictures of the same moment
-  # (page.png from WebKit, window.png) and its state, beside the shot.
-  if [[ -n ${SHOTS_DEBUG:-} ]]; then
-    local base; base="$SHOTS_DEBUG/$(basename "$file" .png)"
+  # With SHOTS_DEBUG=<folder>: WebKit's own picture of the page at the same
+  # moment, and Twinkle's state, beside the shot (for
+  # scripts/composite-feature-shots.py).
+  if [[ -n $base ]]; then
     d; sleep 1
     cp "$profile/debug/state.json" "$base-state.json" 2>/dev/null || true
     cp "$profile/debug/page.png" "$base-page.png" 2>/dev/null || true
-    cp "$profile/debug/window.png" "$base-window.png" 2>/dev/null || true
     cp "$profile/debug/page-error.txt" "$base-page-error.txt" 2>/dev/null || true
   fi
 }

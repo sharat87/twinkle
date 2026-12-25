@@ -34,7 +34,7 @@ SHOTS_DEBUG="$out/debug" scripts/feature-shots.sh "$@" 2>&1 | tee "$out/log.txt"
 status=${PIPESTATUS[0]}
 
 screencapture -x "$out/screen-at-end.png" || true
-# The page into each window capture (see that script for why).
+# The page into each window capture, and the spotlights (see that script).
 mkdir -p "$out/raw"
 cp docs/features/*.png "$out/raw/" 2>/dev/null || true
 cp -R "$out/debug" "$out/raw/debug"
