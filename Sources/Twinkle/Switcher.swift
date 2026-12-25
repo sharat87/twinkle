@@ -50,15 +50,16 @@ final class TabSwitcherPanel: NSObject, NSTableViewDataSource, NSTableViewDelega
     }
 
     /// Shows `order` with `position` marked. `list` is the tab list's
-    /// scroll view in screen coordinates: the copy takes its width and top
-    /// edge, ends `gap` to its left, and grows down no further than it.
-    func show(_ order: [Tab], position: Int, beside list: NSRect, gap: CGFloat, parent: NSWindow) {
+    /// scroll view in screen coordinates: the copy takes its top edge, ends
+    /// `gap` to its left, grows down no further than it, and is `width`
+    /// wide, so long titles show whole.
+    func show(_ order: [Tab], position: Int, beside list: NSRect, width: CGFloat, gap: CGFloat, parent: NSWindow) {
         self.order = order
         table.reloadData()
         // The source-list style pads above the first row, as in the tab list.
         let content = table.rect(ofRow: order.count - 1).maxY + 6
         let height = min(content, list.height)
-        let frame = NSRect(x: list.minX - gap - list.width, y: list.maxY - height, width: list.width, height: height)
+        let frame = NSRect(x: list.minX - gap - width, y: list.maxY - height, width: width, height: height)
         panel.setFrame(frame, display: false)
         scroll.frame = NSRect(origin: .zero, size: frame.size)
         table.selectRowIndexes(IndexSet(integer: position), byExtendingSelection: false)

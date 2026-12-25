@@ -94,7 +94,10 @@ final class ErrorView: NSView {
                 label.allowsEditingTextAttributes = true
                 label.attributedStringValue = NSAttributedString(string: line, attributes: [
                     .font: bodyFont,
-                    .foregroundColor: NSColor.textColor.withAlphaComponent(0.7),
+                    // Resolved as it's drawn: withAlphaComponent on its own
+                    // fixes the colour of the appearance when it's made, so
+                    // the text stayed black when the Mac turned dark.
+                    .foregroundColor: NSColor(name: nil) { _ in NSColor.textColor.withAlphaComponent(0.7) },
                     .paragraphStyle: paragraph,
                 ])
             }

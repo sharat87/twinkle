@@ -1524,13 +1524,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, TabHo
         // Beside the tab list, lined up with it; where it would be when it's hidden.
         guard let list = table.enclosingScrollView else { return }
         var frame = window.convertToScreen(list.convert(list.bounds, to: nil))
+        let page = window.convertToScreen(pageArea.convert(pageArea.bounds, to: nil))
         var gap: CGFloat = 8
         if tabListItem.isCollapsed {
-            let page = window.convertToScreen(pageArea.convert(pageArea.bounds, to: nil))
             frame = NSRect(x: page.maxX, y: page.minY, width: frame.width > 0 ? frame.width : 240, height: page.height - 4)
             gap = 12
         }
-        switcherPanel.show(state.order, position: state.position, beside: frame, gap: gap, parent: window)
+        // As wide as the page allows, whatever the tab list's width, so
+        // titles that the tab list cuts short show whole here.
+        let width = max(frame.width, frame.minX - gap - (page.minX + 12))
+        switcherPanel.show(state.order, position: state.position, beside: frame, width: width, gap: gap, parent: window)
     }
 
     private func finishSwitcher(commit: Bool) {
